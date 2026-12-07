@@ -620,7 +620,9 @@ phase 3b is `hsadmin-desk-20261205-138b2fc` (in the old repo), built from the br
   cross-compiled, no QEMU). `release.yml` pushes
   `ghcr.io/<repo>:<version>` and `:latest` for amd64 and arm64 (buildx
   docker-container driver, BuildKit pinned by digest; `packages: write`).
-  The ghcr package must be made public once by hand.
+  The first release (`hsadmin-20261207-09892ac`, 2026-12-07) pushed the
+  image, and it was public at once: an anonymous pull of `:latest` works
+  (checked through ghcr.io's token endpoint).
 - `unraid/hsadmin.xml` (user template; WebUI, port, `/config` →
   `/mnt/user/appdata/hsadmin`, server, masked key, advanced TLS/proxy/hosts,
   `--user 99:100`) and `docker-compose.example.yml` (key as a Docker secret).

@@ -226,8 +226,8 @@ Releases are made by the manually triggered GitHub Actions workflow
 | `publish_release` | `true` | Pushes the container image `ghcr.io/nanosonde/hsadmin:<date>-<commit>` and `:latest` (linux/amd64 and arm64), and creates a GitHub Release `hsadmin-<date>-<commit>` with all binaries, `SHA256SUMS`, `THIRD_PARTY_LICENSES.txt` and `build-info.env`. Its notes list the commits since the previous release, plus changes of the supported headscale series and the Go version. |
 
 With `publish_release` off, the files are only kept as a workflow artifact
-and no image is pushed. The image's package on ghcr.io is private after the
-first push; make it public once under the package's settings.
+and no image is pushed. The image on ghcr.io is public, so Unraid and
+Docker pull it without logging in.
 
 ## Build
 
