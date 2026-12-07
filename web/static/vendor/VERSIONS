@@ -1,0 +1,11 @@
+# htmx.org@2.0.11 package/dist/htmx.min.js -> htmx.min.js
+# htmx.org@2.0.11 package/LICENSE -> htmx.LICENSE.txt
+# htmx-ext-sse@2.2.4 package/dist/sse.min.js -> htmx-sse.min.js
+# htmx-ext-sse@2.2.4 package/LICENSE -> htmx-sse.LICENSE.txt
+# bootstrap@5.3.9 package/dist/css/bootstrap.min.css -> bootstrap.min.css
+# bootstrap@5.3.9 package/LICENSE -> bootstrap.LICENSE.txt
+# codemirror@5.65.21 package/lib/codemirror.js -> codemirror.js
+# codemirror@5.65.21 package/lib/codemirror.css -> codemirror.css
+# codemirror@5.65.21 package/mode/javascript/javascript.js -> codemirror-javascript.js
+# codemirror@5.65.21 package/addon/edit/matchbrackets.js -> codemirror-matchbrackets.js
+# codemirror@5.65.21 package/LICENSE -> codemirror.LICENSE.txt

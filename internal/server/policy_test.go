@@ -1,0 +1,351 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nanosonde/hsadmin/internal/headscale"
+	"github.com/nanosonde/hsadmin/internal/policyhistory"
+)
+
+func fakeP(text string, at *time.Time) headscale.Policy {
+	return headscale.Policy{Text: text, UpdatedAt: at}
+}
+
+// fakePolicy is the fake headscale's policy state.
+type fakePolicy struct {
+	exists bool
+	file   bool
+	text   string
+	at     time.Time
+	puts   int
+}
+
+// set changes the policy as another admin would.
+func (f *fakeHS) setPolicy(text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pol.exists, f.pol.text = true, text
+	f.pol.at = f.pol.at.Add(time.Second)
+}
+
+func (f *fakeHS) policy() fakePolicy {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pol
+}
+
+// addPolicyHandlers answers like headscale 0.29.8 (messages copied from it).
+func addPolicyHandlers(mux *http.ServeMux, f *fakeHS, auth func(http.HandlerFunc) http.HandlerFunc) {
+	f.pol.at = time.Date(2026, 12, 5, 9, 0, 0, 123456789, time.UTC)
+	fail := func(w http.ResponseWriter, code int, msg string) {
+		w.WriteHeader(code)
+		b, _ := json.Marshal(map[string]any{"code": 2, "message": msg, "details": []string{}})
+		_, _ = w.Write(b)
+	}
+	// problem returns the parser's complaint about text, "" if none.
+	problem := func(text string) string {
+		switch {
+		case strings.Contains(text, "{ not"):
+			return "parsing policy: parsing HuJSON: hujson: line 1, column 3: invalid literal: not"
+		case strings.Contains(text, "group:x"):
+			return `parsing policy: group not defined in policy: "group:x"`
+		}
+		return ""
+	}
+	read := func(r *http.Request) string {
+		var in struct{ Policy string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		return in.Policy
+	}
+	reply := func(w http.ResponseWriter, p fakePolicy) {
+		out := map[string]any{"policy": p.text, "updatedAt": p.at.Format(time.RFC3339Nano)}
+		if p.file {
+			out["updatedAt"] = nil
+		}
+		b, _ := json.Marshal(out)
+		_, _ = w.Write(b)
+	}
+	mux.HandleFunc("GET /api/v1/policy", auth(func(w http.ResponseWriter, r *http.Request) {
+		p := f.policy()
+		if !p.exists {
+			fail(w, 500, "loading ACL from database: acl policy not found")
+			return
+		}
+		reply(w, p)
+	}))
+	mux.HandleFunc("POST /api/v1/policy/check", auth(func(w http.ResponseWriter, r *http.Request) {
+		if msg := problem(read(r)); msg != "" {
+			fail(w, 400, msg)
+			return
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	mux.HandleFunc("PUT /api/v1/policy", auth(func(w http.ResponseWriter, r *http.Request) {
+		text := read(r)
+		if f.policy().file {
+			fail(w, 500, "update is disabled for modes other than 'database'")
+			return
+		}
+		if msg := problem(text); msg != "" {
+			fail(w, 500, "setting policy: "+msg)
+			return
+		}
+		f.setPolicy(text)
+		f.mu.Lock()
+		f.pol.puts++
+		p := f.pol
+		f.mu.Unlock()
+		reply(w, p)
+	}))
+}
+
+var (
+	baseField     = regexp.MustCompile(`name="base" value="([^"]*)"`)
+	reviewedField = regexp.MustCompile(`name="reviewed" value="([^"]*)"`)
+)
+
+// fields returns the hidden base and reviewed values of a policy page.
+func fields(t *testing.T, w *httptest.ResponseRecorder) (base, reviewed string) {
+	t.Helper()
+	b := w.Body.String()
+	m := baseField.FindStringSubmatch(b)
+	if m == nil {
+		t.Fatalf("no base field in\n%.800s", b)
+	}
+	base = m[1]
+	if m := reviewedField.FindStringSubmatch(b); m != nil {
+		reviewed = m[1]
+	}
+	return base, reviewed
+}
+
+const allowAll = "{\n  // everyone\n  \"acls\": [{\"action\": \"accept\", \"src\": [\"*\"], \"dst\": [\"*:*\"]}],\n}\n"
+
+func TestPolicyFirstSaveAndHistory(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	checkRedirect(t, "before setup", e.get(c, "/policy"), "/setup")
+	e.connect(c)
+
+	w := e.get(c, "/policy")
+	checkPage(t, "no policy", w, http.StatusOK, "headscale has no policy yet", `data-editor="hujson"`, `value="review"`, `href="/policy/history"`)
+	base, reviewed := fields(t, w)
+	if base != "none" || reviewed != "" {
+		t.Fatalf("base %q reviewed %q", base, reviewed)
+	}
+
+	// Saving without a review shows the changes first and saves nothing.
+	crlf := strings.ReplaceAll(allowAll, "\n", "\r\n")
+	form := url.Values{"op": {"save"}, "policy": {crlf}, "base": {base}}
+	w = e.post(c, "/policy", form)
+	checkPage(t, "save unreviewed", w, http.StatusOK, "changed after the last review", "Changes to save", `value="save"`, `<td class="diff-text">  // everyone</td>`)
+	if e.hs.policy().puts != 0 {
+		t.Fatal("saved without review")
+	}
+	_, reviewed = fields(t, w)
+	if reviewed != policyhistory.Hash(allowAll) {
+		t.Fatalf("reviewed = %q: CRLF not normalized?", reviewed)
+	}
+
+	form.Set("reviewed", reviewed)
+	checkRedirect(t, "save", e.post(c, "/policy", form), "/policy?done=policy-saved")
+	if p := e.hs.policy(); p.text != allowAll || p.puts != 1 {
+		t.Fatalf("server policy %q (%d puts)", p.text, p.puts)
+	}
+	w = e.get(c, "/policy?done=policy-saved")
+	checkPage(t, "after save", w, http.StatusOK, "Policy saved.", "Last changed", "· 4 lines", "  // everyone")
+
+	// Nothing to save when the text equals the server's.
+	base, _ = fields(t, w)
+	checkPage(t, "review same", e.post(c, "/policy", url.Values{"op": {"review"}, "policy": {allowAll}, "base": {base}}), http.StatusOK, "nothing to save")
+
+	list, _ := e.s.history.List(e.hs.URL)
+	if len(list) != 1 || list[0].Kind != policyhistory.Saved {
+		t.Fatalf("history after first save: %+v", list)
+	}
+	w = e.get(c, "/policy/history")
+	checkPage(t, "history", w, http.StatusOK, "Saved here", "on the server now", `href="/policy/history/`+list[0].ID+`"`)
+	checkPage(t, "current version", e.get(c, "/policy/history/"+list[0].ID), http.StatusOK, "This version is the server's current policy", "Full text")
+}
+
+func TestPolicyConflictAndRestore(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	e.connect(c)
+	e.hs.setPolicy(allowAll)
+
+	w := e.get(c, "/policy")
+	base, _ := fields(t, w)
+	mine := strings.Replace(allowAll, "everyone", "mine", 1)
+	w = e.post(c, "/policy", url.Values{"op": {"review"}, "policy": {mine}, "base": {base}})
+	checkPage(t, "review", w, http.StatusOK, "adds <strong class=\"diff-count-add\">1</strong> and removes <strong class=\"diff-count-del\">1</strong> line.")
+	_, reviewed := fields(t, w)
+
+	// Someone else saves meanwhile: the save is refused and re-reviewed.
+	theirs := strings.Replace(allowAll, "everyone", "theirs", 1)
+	e.hs.setPolicy(theirs)
+	form := url.Values{"op": {"save"}, "policy": {mine}, "base": {base}, "reviewed": {reviewed}}
+	w = e.post(c, "/policy", form)
+	checkPage(t, "conflict", w, http.StatusOK, "changed on the server after you opened it", `class="conflict"`, `<td class="diff-text">  // theirs</td>`)
+	if e.hs.policy().text != theirs {
+		t.Fatal("conflicting save went through")
+	}
+	newBase, reviewed := fields(t, w)
+	if newBase == base || reviewed == "" {
+		t.Fatal("conflict did not move the base")
+	}
+	form.Set("base", newBase)
+	form.Set("reviewed", reviewed)
+	checkRedirect(t, "save after conflict", e.post(c, "/policy", form), "/policy?done=policy-saved")
+
+	// The other admin's version was recorded before it was replaced.
+	list, _ := e.s.history.List(e.hs.URL)
+	if len(list) != 2 || list[0].Kind != policyhistory.Saved || list[1].Kind != policyhistory.Found {
+		t.Fatalf("history: %+v", list)
+	}
+	found := list[1]
+	if _, text, _ := e.s.history.Get(found.ID); text != theirs {
+		t.Fatalf("found version text %q", text)
+	}
+
+	// Restore it.
+	checkPage(t, "version page", e.get(c, "/policy/history/"+found.ID), http.StatusOK,
+		"What restoring it would change", `href="/policy?restore=`+found.ID+`"`, "Found on the server")
+	w = e.get(c, "/policy?restore="+found.ID)
+	checkPage(t, "restore", w, http.StatusOK, "The editor holds the version from", `name="restored_from" value="`+found.ID+`"`, "  // theirs")
+	base, _ = fields(t, w)
+	form = url.Values{"op": {"review"}, "policy": {theirs}, "base": {base}, "restored_from": {found.ID}}
+	_, reviewed = fields(t, e.post(c, "/policy", form))
+	form.Set("op", "save")
+	form.Set("reviewed", reviewed)
+	checkRedirect(t, "save restore", e.post(c, "/policy", form), "/policy?done=policy-saved")
+	list, _ = e.s.history.List(e.hs.URL)
+	if len(list) != 3 || list[0].RestoredFrom != found.ID {
+		t.Fatalf("history after restore: %+v", list)
+	}
+	checkPage(t, "history marks restore", e.get(c, "/policy/history"), http.StatusOK, "restored an earlier version")
+
+	// IDs of other servers or malformed ones are refused.
+	other, _ := e.s.history.Add(policyhistory.Entry{Server: "https://other.example", Kind: policyhistory.Saved}, "{}")
+	for _, id := range []string{other.ID, "../config", "nope"} {
+		checkPage(t, "foreign version "+id, e.get(c, "/policy/history/"+url.PathEscape(id)), http.StatusNotFound, "not in the history")
+		checkPage(t, "foreign restore "+id, e.get(c, "/policy?restore="+url.QueryEscape(id)), http.StatusOK, "not in the history")
+	}
+}
+
+func TestPolicyRefusals(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	e.connect(c)
+	e.hs.setPolicy(allowAll)
+	base, _ := fields(t, e.get(c, "/policy"))
+	post := func(op, text string) *httptest.ResponseRecorder {
+		return e.post(c, "/policy", url.Values{"op": {op}, "policy": {text}, "base": {base}})
+	}
+
+	w := post("check", "{ not json")
+	checkPage(t, "syntax error", w, http.StatusOK, "headscale does not accept this policy: hujson: line 1, column 3", `data-error-line="1"`, "is-invalid")
+	checkPage(t, "check ok", post("check", allowAll+" "), http.StatusOK, "headscale accepts this policy. Nothing has been saved yet.")
+	w = post("review", `{"acls":[{"action":"accept","src":["group:x"],"dst":["*:*"]}]}`)
+	checkPage(t, "unknown group", w, http.StatusOK, `group not defined in policy: &#34;group:x&#34;`)
+	if strings.Contains(w.Body.String(), "Changes to save") {
+		t.Error("a refused policy offers saving")
+	}
+	checkPage(t, "empty", post("review", "  \n"), http.StatusOK, "The policy is empty.")
+	checkPage(t, "unknown op", post("drop", allowAll), http.StatusOK, "Unknown action.")
+	checkPage(t, "too large", post("review", strings.Repeat(" ", 1<<20)+"{}"), http.StatusOK, "too large")
+
+	// The text is escaped inside the textarea.
+	w = post("check", "</textarea><script>alert(1)</script>{ not")
+	if strings.Contains(w.Body.String(), "</textarea><script>") {
+		t.Error("policy text not escaped")
+	}
+
+	if e.hs.policy().puts != 0 {
+		t.Fatal("refusals saved something")
+	}
+}
+
+func TestPolicyFileMode(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	e.connect(c)
+	e.hs.setPolicy(allowAll)
+	e.hs.mu.Lock()
+	e.hs.pol.file = true
+	e.hs.mu.Unlock()
+
+	w := e.get(c, "/policy")
+	checkPage(t, "file mode", w, http.StatusOK, "Read from a file on the server", "can be checked here but not saved", `<span class="mono">headscale-os-policy-to-db</span> does both`, `value="check"`)
+	if strings.Contains(w.Body.String(), `value="review"`) {
+		t.Error("file mode offers a review")
+	}
+	base, _ := fields(t, w)
+	form := url.Values{"op": {"save"}, "policy": {allowAll + "\n"}, "base": {base}, "reviewed": {policyhistory.Hash(allowAll + "\n")}}
+	checkPage(t, "file mode save", e.post(c, "/policy", form), http.StatusOK, "Set policy.mode: database in headscale", "headscale-os-policy-to-db does both")
+	if list, _ := e.s.history.List(e.hs.URL); len(list) != 0 {
+		t.Errorf("file mode wrote history: %+v", list)
+	}
+}
+
+func TestDiffView(t *testing.T) {
+	d := newDiff("a\nb\nc\n", "a\nB\nc\n")
+	if d.Added != 1 || d.Removed != 1 || len(d.Hunks) != 1 || d.Hunks[0].Header != "Lines 1–3 → 1–3" {
+		t.Fatalf("%+v", d)
+	}
+	if l := d.Hunks[0].Lines[1]; l.Class != "diff-del" || l.Old != "2" || l.New != "" {
+		t.Errorf("deleted line %+v", l)
+	}
+	if d := newDiff("", "a\nb\n"); d.Hunks[0].Header != "Lines none → 1–2" {
+		t.Errorf("header %q", d.Hunks[0].Header)
+	}
+	if d := newDiff("a\n", "a"); !d.Whitespace || len(d.Hunks) != 0 {
+		t.Errorf("final newline: %+v", d)
+	}
+	if lockToken(fakeP("x", nil), true) == lockToken(fakeP("y", nil), true) || lockToken(fakeP("", nil), false) != "none" {
+		t.Error("lock token")
+	}
+}
+
+// TestPolicyUnsavedMark: the editor's form counts as edited while its text
+// differs from the server's, also after the server answered a Check.
+func TestPolicyUnsavedMark(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	e.connect(c)
+	e.hs.setPolicy(allowAll)
+	const mark = `<form id="policy-form"`
+	dirty := func(w *httptest.ResponseRecorder) bool {
+		t.Helper()
+		body := w.Body.String()
+		i := strings.Index(body, mark)
+		if i < 0 {
+			t.Fatalf("no editor form:\n%s", body)
+		}
+		tag := body[i : i+strings.Index(body[i:], ">")]
+		return strings.Contains(tag, " data-dirty")
+	}
+
+	w := e.get(c, "/policy")
+	if dirty(w) {
+		t.Error("the server's text counts as edited")
+	}
+	base, _ := fields(t, w)
+	mine := strings.Replace(allowAll, "everyone", "mine", 1)
+	for _, op := range []string{"check", "review"} {
+		if !dirty(e.post(c, "/policy", url.Values{"op": {op}, "policy": {mine}, "base": {base}})) {
+			t.Errorf("%s forgets the edit", op)
+		}
+		if dirty(e.post(c, "/policy", url.Values{"op": {op}, "policy": {allowAll}, "base": {base}})) {
+			t.Errorf("%s of the server's text counts as edited", op)
+		}
+	}
+}

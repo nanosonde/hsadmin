@@ -1,0 +1,7 @@
+{{define "status"}}
+{{- if not .Configured}}<span class="dot dot-off" aria-hidden="true"></span><span>{{t "Not connected"}}</span>
+{{- else if .Err}}<span class="dot dot-bad" aria-hidden="true"></span><span>{{.Server}} · <span class="status-error">{{.Err}}</span></span>
+{{- else}}<span class="dot dot-on" aria-hidden="true"></span><span>{{.Server}} · headscale {{if .Version}}{{.Version}}{{else}}…{{end}} · {{t "live"}}</span>
+{{- end}}
+{{- with .KeyWarning}}<a class="key-warning" href="/setup#api-key">{{.}}</a>{{end}}
+{{- end}}

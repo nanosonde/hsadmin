@@ -1,0 +1,33 @@
+server_url: http://127.0.0.1:18080
+listen_addr: 127.0.0.1:18080
+metrics_listen_addr: 127.0.0.1:19090
+grpc_listen_addr: 127.0.0.1:50443
+grpc_allow_insecure: false
+noise:
+  private_key_path: /tmp/hs/noise_private.key
+prefixes:
+  v4: 100.64.0.0/10
+  v6: fd7a:115c:a1e0::/48
+  allocation: sequential
+derp:
+  server:
+    enabled: false
+  urls: []
+  paths:
+    - /tmp/hs/derp.yaml
+  auto_update_enabled: false
+database:
+  type: sqlite
+  sqlite:
+    path: /tmp/hs/db.sqlite
+dns:
+  magic_dns: false
+  override_local_dns: false
+  nameservers:
+    global: []
+unix_socket: /tmp/hs/headscale.sock
+unix_socket_permission: "0770"
+policy:
+  mode: database
+log:
+  level: warn

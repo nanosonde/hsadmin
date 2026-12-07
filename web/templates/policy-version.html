@@ -1,0 +1,36 @@
+{{define "content"}}
+<nav class="crumbs" aria-label="{{t "Breadcrumb"}}"><a href="/policy">{{t "Policy"}}</a> / <a href="/policy/history">{{t "History"}}</a> /</nav>
+{{template "alerts" .}}
+{{- if .History.Found}}{{with .History}}
+<div class="page-head">
+  <div>
+    <h1>{{t "Version of %s" .Entry.Time}}</h1>
+    <p class="page-sub">{{t .Entry.Kind}} · {{n .Entry.Lines "%d line" "%d lines"}} · SHA-256 <span class="mono">{{.Entry.Short}}</span></p>
+  </div>
+  {{- if and .Loaded (not .Current)}}
+  <div class="head-actions"><a class="btn btn-primary" href="/policy?restore={{.Entry.ID}}">{{t "Load into editor"}}</a></div>
+  {{- end}}
+</div>
+
+{{- if .Current}}
+<div class="alert alert-info">{{t "This version is the server's current policy."}}</div>
+{{- else if .Diff}}
+<section class="panel" aria-labelledby="h-restore">
+  <h2 id="h-restore">{{t "What restoring it would change"}}</h2>
+  <p class="panel-help">{{if eq .Diff.Removed 1}}{{th "Against the server's current version it adds <strong class=\"diff-count-add\">%s</strong> and removes <strong class=\"diff-count-del\">%s</strong> line." .Diff.Added .Diff.Removed}}{{else}}{{th "Against the server's current version it adds <strong class=\"diff-count-add\">%s</strong> and removes <strong class=\"diff-count-del\">%s</strong> lines." .Diff.Added .Diff.Removed}}{{end}} {{t "Loading it into the editor saves nothing yet."}}</p>
+  {{template "diff" .Diff}}
+</section>
+{{- end}}
+
+<details class="panel">
+  <summary>{{t "Full text"}}</summary>
+  <pre class="policy-pre">{{.Text}}</pre>
+</details>
+{{end}}
+{{- else}}
+<div class="narrow">
+  <h1>{{t "Version not found"}}</h1>
+  <p><a href="/policy/history">{{t "Back to the history"}}</a>.</p>
+</div>
+{{- end}}
+{{end}}

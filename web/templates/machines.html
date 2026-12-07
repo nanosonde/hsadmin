@@ -1,0 +1,40 @@
+{{define "content"}}
+{{template "alerts" .}}
+<div class="page-head">
+  <div>
+    <h1>{{t "Machines"}}</h1>
+    <p class="page-sub"><span id="counts">{{template "counts" .Machines}}</span></p>
+  </div>
+  <div class="head-actions">
+  <form id="filters" class="filters" role="search" action="/machines" method="get"
+        hx-get="/machines/rows" hx-target="#rows" hx-trigger="input delay:250ms, search, change, submit" hx-sync="this:replace">
+    <label class="visually-hidden" for="q">{{t "Search machines"}}</label>
+    <input id="q" name="q" type="search" class="form-control filter-search" placeholder="{{t "Search name, user, IP, tag…"}}" value="{{.Machines.Filter.Q}}" autocomplete="off">
+    <div class="btn-group" role="group" aria-label="{{t "Show"}}">
+      <input type="radio" class="btn-check" name="state" id="state-all" value=""{{if eq .Machines.Filter.State ""}} checked{{end}}>
+      <label class="btn btn-outline-primary" for="state-all">{{t "All"}}</label>
+      <input type="radio" class="btn-check" name="state" id="state-online" value="online"{{if eq .Machines.Filter.State "online"}} checked{{end}}>
+      <label class="btn btn-outline-primary" for="state-online">{{t "Online"}}</label>
+      <input type="radio" class="btn-check" name="state" id="state-offline" value="offline"{{if eq .Machines.Filter.State "offline"}} checked{{end}}>
+      <label class="btn btn-outline-primary" for="state-offline">{{t "Offline"}}</label>
+      <input type="radio" class="btn-check" name="state" id="state-expiring" value="expiring"{{if eq .Machines.Filter.State "expiring"}} checked{{end}}>
+      <label class="btn btn-outline-primary" for="state-expiring" title="{{t "Key expired or expires within 14 days"}}">{{t "Expiring"}}</label>
+    </div>
+  </form>
+  <a class="btn btn-primary" href="/machines/register">{{t "Add device"}}</a>
+  </div>
+</div>
+
+<div class="table-card">
+  <table class="table machines mb-0">
+    <thead>
+      <tr><th scope="col">{{t "Machine"}}</th><th scope="col">{{t "User"}}</th><th scope="col">{{t "Addresses"}}</th><th scope="col">{{t "Tags"}}</th><th scope="col">{{t "Routes"}}</th><th scope="col">{{t "Status"}}</th><th scope="col">{{t "Key expiry"}}</th></tr>
+    </thead>
+    <tbody id="rows" hx-get="/machines/rows" hx-trigger="sse:machines" hx-include="#filters" hx-swap="innerHTML">
+{{template "rows" .Machines}}
+    </tbody>
+  </table>
+</div>
+
+<p class="live-note"><span class="dot dot-on dot-sm" aria-hidden="true"></span>{{t "Updates live. hsadmin asks headscale for changes every %s." .PollEvery}}</p>
+{{end}}

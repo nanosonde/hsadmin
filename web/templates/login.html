@@ -1,0 +1,20 @@
+{{define "content"}}
+<div class="narrow login">
+  <h1>{{t "Sign in"}}</h1>
+  {{- if .Login.Insecure}}
+  <div class="alert alert-warning" role="alert">{{t "This connection is not encrypted (plain HTTP): others on the network can read the password. Use HTTPS (a certificate or a reverse proxy) when you can."}}</div>
+  {{- end}}
+  {{- if .Login.NoPassword}}
+  <p>{{t "No password is set yet. hsadmin wrote a one-time setup link to its log (for a container: docker logs hsadmin). Open it to set the password."}}</p>
+  {{- else}}
+  {{with .Login.Error}}<div class="alert alert-danger" role="alert">{{t .}}</div>{{end}}
+  <form method="post" action="/login" class="setup-form" hx-disabled-elt="find button">
+    <div class="mb-3">
+      <label class="form-label" for="password">{{t "Password"}}</label>
+      <input class="form-control" id="password" name="password" type="password" required autocomplete="current-password" autofocus>
+    </div>
+    <button class="btn btn-primary" type="submit">{{t "Sign in"}}</button>
+  </form>
+  {{- end}}
+</div>
+{{end}}

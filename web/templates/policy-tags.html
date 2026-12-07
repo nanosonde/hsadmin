@@ -1,0 +1,53 @@
+{{define "content"}}
+{{template "alerts" .}}
+{{- with .PolicyTab}}
+{{template "policy-head" .}}
+{{- if and .CanEdit .Form.Open}}
+<section class="panel tab-form-panel" id="edit" aria-labelledby="h-edit">
+  <h2 id="h-edit">{{if .Form.New}}{{t "New tag"}}{{else}}{{t "Change %s" .Form.Old}}{{end}}</h2>
+  <form method="post" action="/policy/tags" class="tab-form" hx-disabled-elt="find button">
+    <input type="hidden" name="rev" value="{{.Rev}}">
+    <input type="hidden" name="op" value="save">
+    <input type="hidden" name="old" value="{{.Form.Old}}">
+    <div class="tab-field">
+      <label class="form-label" for="f-name">{{t "Tag"}}</label>
+      <input class="form-control mono{{if eq .Form.Field "name"}} is-invalid{{end}}" id="f-name" name="name" value="{{.Form.Name}}" required maxlength="100" placeholder="tag:server" autocomplete="off" spellcheck="false">
+      <div class="form-text">{{if .Form.New}}{{th "<span class=\"mono\">tag:</span> is added if missing."}}{{else}}{{t "Renaming changes the policy, not the machines: machines keep carrying the old tag until they are tagged again."}}{{end}}</div>
+    </div>
+    <div class="tab-field">
+      <label class="form-label" for="f-list">{{t "Owners"}}</label>
+      <textarea class="form-control mono{{if eq .Form.Field "list"}} is-invalid{{end}}" id="f-list" name="list" rows="4" autocomplete="off" spellcheck="false" placeholder="group:admins">{{.Form.List}}</textarea>
+      <div class="form-text">{{th "Who may put this tag on a machine: one user (<span class=\"mono\">name@</span>), group or tag per line."}}</div>
+      {{template "suggest" .SuggestList}}
+    </div>
+    {{template "form-buttons" .}}
+  </form>
+</section>
+{{- end}}
+{{- if not .ParseError}}
+<div class="table-card">
+  <table class="table list mb-0">
+    <thead><tr><th scope="col">{{t "Tag"}}</th><th scope="col">{{t "Owners"}}</th><th scope="col">{{t "Machines"}}</th><th scope="col">{{t "Used"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
+    <tbody>
+    {{- range .Named}}
+    <tr>
+      <td class="mono">{{.Name}}{{with .Comment}}<div class="sub">{{.}}</div>{{end}}</td>
+      <td>{{template "entries" .Entries}}</td>
+      <td>{{if .Machines}}<a href="/machines?q={{.Name}}">{{.Machines}}</a>{{else}}<span class="text-body-secondary">{{t "none"}}</span>{{end}}</td>
+      <td class="nowrap">{{template "uses" .Uses}}</td>
+      {{- if $.PolicyTab.CanEdit}}
+      <td class="row-actions">
+        <a class="btn btn-sm btn-outline-secondary" href="/policy/tags?edit={{.Name}}">{{t "Change"}}</a>
+        {{template "delete-named" (deleteArgs "/policy/tags" $.PolicyTab.Rev .Name)}}
+      </td>
+      {{- end}}
+    </tr>
+    {{- else}}
+    <tr><td colspan="5" class="empty">{{t "No tags yet. A machine can only be tagged once its tag has an owner here."}}</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+{{- end}}
+{{- end}}
+{{end}}

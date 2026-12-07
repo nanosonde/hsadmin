@@ -1,0 +1,14 @@
+{{define "machine-overview"}}
+{{- if .Found}}{{with .Row}}
+<dl class="facts">
+  <div><dt>{{t "Status"}}</dt><dd><span class="state"><span class="dot {{if .Online}}dot-on{{else}}dot-off{{end}}" aria-hidden="true"></span>{{.Status}}</span></dd></div>
+  <div><dt>{{t "Owner"}}</dt><dd>{{if .User}}{{.User}}{{else}}{{range .Tags}}<span class="chip">{{.}}</span>{{end}}{{end}}</dd></div>
+  <div><dt>IPv4</dt><dd class="mono">{{or .IPv4 "—"}}</dd></div>
+  <div><dt>IPv6</dt><dd class="mono">{{or .IPv6 "—"}}</dd></div>
+  <div><dt>{{t "Routes"}}</dt><dd class="mono small">{{template "routes" .Routes}}</dd></div>
+  <div><dt>{{t "Key expiry"}}</dt><dd class="{{.ExpiryClass}}">{{.Expiry}}</dd></div>
+</dl>
+{{- end}}
+{{- else}}<p class="mb-0 text-danger">{{t "This machine no longer exists."}}</p>
+{{- end}}
+{{end}}

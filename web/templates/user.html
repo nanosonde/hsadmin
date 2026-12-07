@@ -1,0 +1,87 @@
+{{define "content"}}
+<nav class="crumbs" aria-label="{{t "Breadcrumb"}}"><a href="/users">{{t "Users"}}</a> /</nav>
+{{template "alerts" .}}
+{{- if .User.Found}}{{with .User}}
+<div class="page-head">
+  <div>
+    <h1>{{.User.Name}}</h1>
+    <p class="page-sub">{{with .User.DisplayName}}{{.}} · {{end}}{{with .User.Email}}{{.}} · {{end}}{{n .User.Machines "%d machine" "%d machines"}}{{with .User.Created}} · {{t "created %s" .}}{{end}}</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-outline-primary" href="/keys?user={{.User.ID}}">{{t "New pre-auth key"}}</a>
+    <a class="btn btn-primary" href="/machines/register?user={{.User.Name}}">{{t "Add device"}}</a>
+  </div>
+</div>
+
+<div class="table-card">
+  <table class="table list mb-0">
+    <thead><tr><th scope="col">{{t "Machine"}}</th><th scope="col">{{t "Address"}}</th><th scope="col">{{t "Status"}}</th><th scope="col">{{t "Key expiry"}}</th></tr></thead>
+    <tbody>
+    {{- range .Machines}}
+    <tr>
+      <td><a class="row-link" href="/machines/{{.ID}}">{{.Name}}</a></td>
+      <td class="mono">{{.IPv4}}</td>
+      <td><span class="state"><span class="dot {{if .Online}}dot-on{{else}}dot-off{{end}}" aria-hidden="true"></span>{{.Status}}</span></td>
+      <td class="nowrap {{.ExpiryClass}}">{{.Expiry}}</td>
+    </tr>
+    {{- else}}
+    <tr><td colspan="4" class="empty">{{t "This user has no machines."}}</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+
+{{- if .PolicyRead}}
+<section class="panel user-policy" aria-labelledby="h-policy">
+  <h2 id="h-policy">{{t "In the policy"}}</h2>
+  <p class="mb-1">{{if .Groups}}{{t "Member of"}} {{range .Groups}}<a class="entry entry-group" href="/policy/groups?edit={{.}}">{{.}}</a>{{end}}{{else}}{{t "Not in any group."}}{{end}}</p>
+  {{- if .Unsaved}}
+  <p class="mb-1">{{n .Unsaved "The policy has %d unsaved change." "The policy has %d unsaved changes."}} <a href="/policy?review=1">{{t "Review and save"}}</a></p>
+  {{- end}}
+  <p class="panel-help mb-0">{{if .Uses}}{{if eq .Uses 1}}{{th "Rules, tag owners or approvals name <span class=\"mono\">%s</span> directly in 1 place." .Ref}}{{else}}{{th "Rules, tag owners or approvals name <span class=\"mono\">%s</span> directly in %s places." .Ref .Uses}}{{end}}{{else}}{{th "No rule names <span class=\"mono\">%s</span> directly." .Ref}}{{end}} {{th "From the saved policy; <a href=\"/policy/groups\">change groups</a>."}}</p>
+</section>
+{{- end}}
+
+<div class="panel-grid">
+  <section class="panel" aria-labelledby="h-rename">
+    <h2 id="h-rename">{{t "Rename"}}</h2>
+    <p class="panel-help">{{th "Policies refer to users as <span class=\"mono\">name@</span>."}}{{if not (or .Groups .Uses)}} {{t "Update the policy after renaming."}}{{end}} {{t "Display name and e-mail cannot be changed: headscale sets them only when the user is created, or through OIDC."}}</p>
+    <form method="post" action="/users/{{.User.ID}}" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="rename">
+      <div class="inline-form">
+        <label class="visually-hidden" for="name">{{t "New name"}}</label>
+        <input class="form-control{{if eq .Section "rename"}} is-invalid{{end}}" id="name" name="name" value="{{.NameInput}}" required maxlength="100" autocomplete="off" spellcheck="false">
+        <button class="btn btn-primary" type="submit">{{t "Rename"}}</button>
+      </div>
+      {{- if or .Groups .Uses}}
+      <div class="form-check mt-2">
+        <input class="form-check-input" type="checkbox" id="rename-policy" name="policy" value="1" checked>
+        <label class="form-check-label" for="rename-policy">{{th "Also change <span class=\"mono\">%s</span> in the policy (as an unsaved change to review)" .Ref}}</label>
+      </div>
+      {{- end}}
+    </form>
+  </section>
+
+  <section class="panel panel-danger" aria-labelledby="h-delete">
+    <h2 id="h-delete">{{t "Delete user"}}</h2>
+    {{- if .User.Machines}}
+    <p class="panel-help">{{t "headscale deletes only users without machines. Delete or tag this user's machines first."}}</p>
+    {{- else}}
+    <p class="panel-help">{{th "Type <strong>%s</strong> to confirm." .User.Name}}</p>
+    <form method="post" action="/users/{{.User.ID}}" class="inline-form" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="delete">
+      <label class="visually-hidden" for="delete-confirm">{{t "User name"}}</label>
+      <input class="form-control{{if eq .Section "delete"}} is-invalid{{end}}" id="delete-confirm" name="confirm" required autocomplete="off" spellcheck="false">
+      <button class="btn btn-danger" type="submit">{{t "Delete user"}}</button>
+    </form>
+    {{- end}}
+  </section>
+</div>
+{{end}}
+{{- else if not .Error}}
+<div class="narrow">
+  <h1>{{t "User not found"}}</h1>
+  <p>{{th "This user does not exist (any more). <a href=\"/users\">Back to the user list</a>."}}</p>
+</div>
+{{- end}}
+{{end}}

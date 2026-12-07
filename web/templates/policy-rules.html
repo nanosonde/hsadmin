@@ -1,0 +1,70 @@
+{{define "content"}}
+{{template "alerts" .}}
+{{- with .PolicyTab}}
+{{template "policy-head" .}}
+{{- if and .CanEdit .Form.Open}}
+<section class="panel tab-form-panel" id="edit" aria-labelledby="h-edit">
+  <h2 id="h-edit">{{if .Form.New}}{{t "New rule"}}{{else}}{{t "Change rule %d" .Form.Num}}{{end}}</h2>
+  <form method="post" action="/policy/rules" class="tab-form" hx-disabled-elt="find button">
+    <input type="hidden" name="rev" value="{{.Rev}}">
+    <input type="hidden" name="op" value="save">
+    <input type="hidden" name="rule" value="{{if .Form.New}}new{{else}}{{.Form.Num}}{{end}}">
+    <div class="tab-columns">
+      <div class="tab-field">
+        <label class="form-label" for="f-src">{{t "From (sources)"}}</label>
+        <textarea class="form-control mono{{if eq .Form.Field "src"}} is-invalid{{end}}" id="f-src" name="src" rows="5" autocomplete="off" spellcheck="false" placeholder="group:family">{{.Form.Src}}</textarea>
+        <div class="form-text">{{th "One per line: users (<span class=\"mono\">name@</span>), groups, tags, hosts, addresses, or <span class=\"mono\">*</span> for everyone."}}</div>
+        {{template "suggest" .SuggestSrc}}
+      </div>
+      <div class="tab-field">
+        <label class="form-label" for="f-dst">{{t "To (destinations with ports)"}}</label>
+        <textarea class="form-control mono{{if eq .Form.Field "dst"}} is-invalid{{end}}" id="f-dst" name="dst" rows="5" autocomplete="off" spellcheck="false" placeholder="tag:server:22">{{.Form.Dst}}</textarea>
+        <div class="form-text">{{th "One per line, each with ports: <span class=\"mono\">tag:nas:445</span>, <span class=\"mono\">group:admins:*</span>, <span class=\"mono\">192.168.1.0/24:80,443</span>."}}</div>
+        {{template "suggest" .SuggestDst}}
+      </div>
+    </div>
+    <div class="tab-field tab-field-short">
+      <label class="form-label" for="f-proto">{{t "Protocol"}} <span class="optional">{{t "optional"}}</span></label>
+      <input class="form-control mono{{if eq .Form.Field "proto"}} is-invalid{{end}}" id="f-proto" name="proto" value="{{.Form.Proto}}" list="protocols" maxlength="20" autocomplete="off" spellcheck="false" placeholder="{{t "all"}}">
+      <datalist id="protocols"><option value="tcp"><option value="udp"><option value="icmp"></datalist>
+    </div>
+    {{template "form-buttons" .}}
+  </form>
+</section>
+{{- end}}
+{{- if not .ParseError}}
+<div class="table-card">
+  <table class="table list rules mb-0">
+    <thead><tr><th scope="col">#</th><th scope="col">{{t "From"}}</th><th scope="col">{{t "To"}}</th><th scope="col">{{t "Protocol"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
+    <tbody>
+    {{- range .Rules}}
+    <tr id="rule-{{.Num}}">
+      <td class="rule-num">{{.Num}}</td>
+      <td>{{with .Comment}}<div class="rule-comment">{{.}}</div>{{end}}{{template "entries" .Src}}{{if ne .Action "accept"}} <span class="chip">{{.Action}}</span>{{end}}{{template "also-has" .Other}}</td>
+      <td>{{template "entries" .Dst}}</td>
+      <td class="mono">{{if .Proto}}{{.Proto}}{{else}}{{t "all"}}{{end}}</td>
+      {{- if $.PolicyTab.CanEdit}}
+      <td class="row-actions">
+        <a class="btn btn-sm btn-outline-secondary" href="/policy/rules?edit={{.Num}}">{{t "Change"}}</a>
+        <form method="post" action="/policy/rules" hx-disabled-elt="find button">
+          <input type="hidden" name="rev" value="{{$.PolicyTab.Rev}}">
+          <input type="hidden" name="rule" value="{{.Num}}">
+          <button class="btn btn-sm btn-outline-secondary" type="submit" name="op" value="up"{{if .First}} disabled{{end}} aria-label="{{t "Move rule %d up" .Num}}">↑</button>
+          <button class="btn btn-sm btn-outline-secondary" type="submit" name="op" value="down"{{if .Last}} disabled{{end}} aria-label="{{t "Move rule %d down" .Num}}">↓</button>
+          <button class="btn btn-sm btn-outline-danger" type="submit" name="op" value="delete" aria-label="{{t "Delete rule %d" .Num}}">{{t "Delete"}}</button>
+        </form>
+      </td>
+      {{- end}}
+    </tr>
+    {{- else}}
+    <tr><td colspan="5" class="empty">{{if .Other}}{{t "No rules in \"acls\"."}}{{else}}{{t "No rules."}}{{end}}</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+{{- with .Other}}
+<p class="panel-help mt-3">{{t "This policy also has"}} {{range $i, $o := .}}{{if $i}}, {{end}}<span class="mono">{{$o.Name}}</span> ({{n $o.Entries "%d entry" "%d entries"}}){{end}}. {{th "Change those on the <a href=\"/policy\">Text</a> tab."}}</p>
+{{- end}}
+{{- end}}
+{{- end}}
+{{end}}

@@ -1,0 +1,141 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      headscale_version:
+        description: headscale release the integration and browser tests run against (must be in the supported series)
+        type: string
+        default: 0.29.8
+      browser_check:
+        description: Drive the built program with headless Chrome before publishing
+        type: boolean
+        default: true
+      publish_release:
+        description: Publish a GitHub Release with the binaries and push the container image to ghcr.io
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write   # only needed to create the release
+      packages: write   # only needed to push the container image
+    env:
+      HS_VERSION: ${{ inputs.headscale_version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # history and tags for the release notes
+
+      - name: Resolve version
+        id: version
+        run: |
+          case "$HS_VERSION" in
+            *[!0-9.]*|"") echo "invalid headscale_version: $HS_VERSION" >&2; exit 1 ;;
+          esac
+          version="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=hsadmin-$version" >> "$GITHUB_OUTPUT"
+
+      - name: Verify vendored frontend files
+        run: scripts/vendor.sh --check
+
+      - name: Build (gofmt, vet, unit tests, all targets)
+        run: scripts/build.sh "${{ steps.version.outputs.version }}"
+
+      - name: Fetch and verify headscale
+        run: scripts/fetch-headscale.sh "$HS_VERSION" amd64
+
+      - name: Integration tests (offline container)
+        run: scripts/integration.sh
+
+      - name: Browser check (headless Chrome, offline)
+        if: inputs.browser_check
+        run: scripts/browser-check.sh
+
+      - name: Container check (image as a NAS runs it, offline)
+        run: scripts/container-check.sh
+
+      - name: Upload browser check output
+        if: failure() && inputs.browser_check
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-check-${{ steps.version.outputs.version }}
+          path: .cache/browser-check/
+          if-no-files-found: ignore
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hsadmin-${{ steps.version.outputs.version }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Push container image (linux/amd64, linux/arm64)
+        if: inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Multi-platform images need the docker-container driver (pinned BuildKit).
+          docker buildx create --name multi --driver docker-container \
+            --driver-opt image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c --use
+          docker buildx build --platform linux/amd64,linux/arm64 --target image \
+            --build-arg "VERSION=$VERSION" --build-arg "COMMIT=$GITHUB_SHA" \
+            -t "$image:$VERSION" -t "$image:latest" --push .
+          docker logout ghcr.io
+          echo "image=$image:$VERSION" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        if: inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          . <(grep -E '^(GO_VERSION|HEADSCALE_SERIES)=[A-Za-z0-9._-]+$' dist/build-info.env)
+          cat > notes.md <<EOF
+          hsadmin for **Windows, macOS and Linux** (amd64 and arm64), and as a
+          **container for NAS** (Unraid, Synology, …): \`${image}\` (also \`:latest\`, linux/amd64 and arm64)
+
+          | Component | Version |
+          |---|---|
+          | Supported headscale | ${HEADSCALE_SERIES}.x (tested against ${HS_VERSION}) |
+          | Go (standard library and runtime, built in) | ${GO_VERSION#go} |
+          | Source commit | ${GITHUB_SHA} |
+
+          **Files**
+          - \`hsadmin_${VERSION}_windows_amd64.exe\` / \`_windows_arm64.exe\`: Windows
+          - \`hsadmin_${VERSION}_darwin_arm64\` / \`_darwin_amd64\`: macOS (Apple silicon / Intel)
+          - \`hsadmin_${VERSION}_linux_amd64\` / \`_linux_arm64\`: Linux
+          - \`THIRD_PARTY_LICENSES.txt\`: licenses of the bundled libraries
+          - \`build-info.env\`: versions this build was made with
+          - \`SHA256SUMS\`: checksums of all files (\`sha256sum -c --ignore-missing SHA256SUMS\`)
+
+          The binaries are not code-signed. Windows SmartScreen may ask for confirmation
+          (**More info → Run anyway**); on macOS run \`xattr -d com.apple.quarantine <file>\`
+          and \`chmod +x <file>\` once. See the README for first start.
+
+          ## Changes
+          EOF
+          # changes since the previous release (conventional-commit subjects)
+          scripts/release-notes.sh dist/build-info.env "$GITHUB_SHA" >> notes.md
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "hsadmin $VERSION (headscale ${HEADSCALE_SERIES}.x)" \
+            --notes-file notes.md

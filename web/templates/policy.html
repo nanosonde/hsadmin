@@ -1,0 +1,66 @@
+{{define "content"}}
+{{template "alerts" .}}
+{{- with .Policy}}
+<div class="page-head">
+  <div>
+    <h1>{{t "Policy"}}</h1>
+    <p class="page-sub">{{if .NoPolicy}}{{t "No policy set yet."}}{{else if .FileMode}}{{t "Read from a file on the server."}}{{else if .Loaded}}{{t "Last changed %s" .UpdatedAt}} · {{n .Lines "%d line." "%d lines."}}{{end}} {{t "The whole policy as text, in HuJSON (JSON with comments and trailing commas)."}}</p>
+  </div>
+</div>
+{{template "policy-tabs" "text"}}
+{{template "draft-bar" .DraftBar}}
+
+{{- if .FileMode}}
+<div class="alert alert-warning">{{th "headscale reads this policy from a file (<span class=\"mono\">policy.mode: file</span>), so it can be checked here but not saved. To edit it here, set <span class=\"mono\">policy.mode: database</span> in headscale's configuration and import the file once with <span class=\"mono\">headscale policy set -f &lt;file&gt;</span>. On a headscale-os appliance, <span class=\"mono\">headscale-os-policy-to-db</span> does both."}}</div>
+{{- end}}
+{{- if and .NoPolicy (not .Draft)}}
+<div class="alert alert-info">{{t "headscale has no policy yet, so its default applies: every machine may reach every other. Write a policy below, review it and save it."}}</div>
+{{- end}}
+{{- if and .Draft (not .Diff)}}
+<div class="alert alert-info">{{t "The editor holds the saved policy with your unsaved changes. Review them to save."}}</div>
+{{- end}}
+{{- if .RestoredFrom}}
+<div class="alert alert-info">{{t "The editor holds the version from %s. Review the changes and save to restore it." .RestoredFromTime}}</div>
+{{- end}}
+{{- if .CheckOK}}
+<div class="alert alert-success" role="status">{{t "headscale accepts this policy. Nothing has been saved yet."}}</div>
+{{- end}}
+
+{{- if .Loaded}}
+<form id="policy-form" method="post" action="/policy" class="policy-form" hx-disabled-elt="find .editor-actions"{{if .Unsaved}} data-dirty{{end}}>
+  <input type="hidden" name="base" value="{{.Base}}">
+  <input type="hidden" name="reviewed" value="{{.Reviewed}}">
+  {{- with .RestoredFrom}}<input type="hidden" name="restored_from" value="{{.}}">{{end}}
+  {{- if .Draft}}<input type="hidden" name="draft" value="1">{{end}}
+
+  {{- if .Diff}}
+  <section id="review" class="panel panel-review" aria-labelledby="h-review">
+    <h2 id="h-review">{{t "Changes to save"}}</h2>
+    {{- if .Conflict}}
+    <p class="conflict">{{th "The policy was changed on the server after you opened it. These changes are against the server's <strong>current</strong> version: saving replaces it."}}</p>
+    {{- end}}
+    <p class="panel-help">{{if eq .Diff.Removed 1}}{{th "headscale accepts this policy. Against the server's current version it adds <strong class=\"diff-count-add\">%s</strong> and removes <strong class=\"diff-count-del\">%s</strong> line." .Diff.Added .Diff.Removed}}{{else}}{{th "headscale accepts this policy. Against the server's current version it adds <strong class=\"diff-count-add\">%s</strong> and removes <strong class=\"diff-count-del\">%s</strong> lines." .Diff.Added .Diff.Removed}}{{end}} {{t "Saving applies it to all machines at once."}}</p>
+    {{template "diff" .Diff}}
+    <div class="review-actions">
+      <button class="btn btn-primary" type="submit" name="op" value="save">{{t "Save policy"}}</button>
+      <span class="sub-inline">{{t "Edited the text since? Saving shows the new changes first."}}</span>
+    </div>
+  </section>
+  {{- end}}
+
+  <section class="panel editor-panel" aria-label="{{t "Policy text"}}">
+    <label for="policy" class="visually-hidden">{{t "Policy (HuJSON)"}}</label>
+    <textarea id="policy" name="policy" class="form-control policy-text{{if .ErrorLine}} is-invalid{{end}}" rows="26" spellcheck="false" autocomplete="off" autocapitalize="off" data-editor="hujson"{{with .ErrorLine}} data-error-line="{{.}}"{{end}}>
+{{.Text}}</textarea>
+    <div class="editor-actions">
+      <button class="btn btn-outline-secondary" type="submit" name="op" value="check">{{t "Check"}}</button>
+      {{- if not .FileMode}}
+      <button class="btn {{if .Diff}}btn-outline-primary{{else}}btn-primary{{end}}" type="submit" name="op" value="review">{{t "Review changes"}}</button>
+      {{- end}}
+      <a class="btn btn-link" href="/policy" hx-disabled-elt="this">{{if .Draft}}{{t "Undo text edits"}}{{else}}{{t "Discard changes"}}{{end}}</a>
+    </div>
+  </section>
+</form>
+{{- end}}
+{{- end}}
+{{end}}

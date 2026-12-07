@@ -1,0 +1,44 @@
+{{define "layout"}}<!doctype html>
+<html lang="{{lang}}" data-bs-theme="{{if eq .Theme "dark"}}dark{{else}}light{{end}}"{{if not .Theme}} data-theme-auto{{end}} data-copied="{{t "Copied"}}" data-select-copy="{{t "Selected: copy it"}}" data-leave-unsaved="{{t "The policy text has unsaved edits. Leave the page anyway?"}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
+<title>{{t .Title}} · hsadmin</title>
+<script src="/static/js/theme.js"></script>
+<link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
+<link rel="stylesheet" href="/static/vendor/codemirror.css">
+<link rel="stylesheet" href="/static/css/app.css">
+<script src="/static/vendor/htmx.min.js" defer></script>
+<script src="/static/vendor/htmx-sse.min.js" defer></script>
+<script src="/static/vendor/codemirror.js" defer></script>
+<script src="/static/vendor/codemirror-javascript.js" defer></script>
+<script src="/static/vendor/codemirror-matchbrackets.js" defer></script>
+<script src="/static/js/app.js" defer></script>
+</head>
+<body hx-boost="true">
+<div class="app"{{if .Live}} hx-ext="sse" sse-connect="/events"{{end}}>
+<header class="app-header">
+  <a class="app-brand" href="/">hsadmin</a>
+  {{- if not .SignedOut}}
+  <nav class="app-nav" aria-label="{{t "Main"}}">
+    <a href="/machines"{{if eq .Nav "machines"}} class="active" aria-current="page"{{end}}>{{t "Machines"}}</a>
+    <a href="/users"{{if eq .Nav "users"}} class="active" aria-current="page"{{end}}>{{t "Users"}}</a>
+    <a href="/keys"{{if eq .Nav "keys"}} class="active" aria-current="page"{{end}}>{{t "Pre-auth keys"}}</a>
+    <a href="/policy/rules"{{if eq .Nav "policy"}} class="active" aria-current="page"{{end}}>{{t "Policy"}}</a>
+    <a href="/setup"{{if eq .Nav "setup"}} class="active" aria-current="page"{{end}}>{{t "Settings"}}</a>
+  </nav>
+  <div id="status" class="app-status" role="status"{{if .Live}} sse-swap="status"{{end}}>{{template "status" .Status}}</div>
+  {{- if .ServerMode}}
+  <form method="post" action="/logout" class="logout-form"><button class="btn btn-sm btn-outline-light" type="submit">{{t "Sign out"}}</button></form>
+  {{- end}}
+  {{- end}}
+</header>
+<main class="app-main">
+{{template "content" .}}
+</main>
+</div>
+</body>
+</html>
+{{end}}

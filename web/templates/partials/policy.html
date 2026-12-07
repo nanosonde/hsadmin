@@ -1,0 +1,86 @@
+{{define "policy-tabs"}}
+{{- $cur := .}}
+<nav class="policy-tabs" aria-label="{{t "Policy sections"}}">
+  {{- range policyTabs}}
+  <a href="{{.Href}}"{{if eq .ID $cur}} class="active" aria-current="page"{{end}}>{{t .Label}}</a>
+  {{- end}}
+</nav>
+{{- end}}
+
+{{define "draft-bar"}}
+{{- $back := .Back}}
+{{- if .Changes}}
+<section class="draft-bar" aria-labelledby="h-draft">
+  <div class="draft-text">
+    <h2 id="h-draft">{{n (len .Changes) "%d unsaved change" "%d unsaved changes"}}</h2>
+    <ol class="draft-changes">{{range .Changes}}<li>{{.}}</li>{{end}}</ol>
+    {{- if .Stale}}
+    <p class="conflict">{{t "The policy was changed on the server after you started these changes. The review compares with the server's current version, so saving would also undo that change. To keep it, discard your changes and make them again."}}</p>
+    {{- end}}
+  </div>
+  <div class="draft-actions">
+    {{- if ne $back "text"}}<a class="btn btn-primary" href="/policy?review=1">{{t "Review and save"}}</a>{{end}}
+    <form method="post" action="/policy/draft" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="discard">
+      <input type="hidden" name="back" value="{{$back}}">
+      <button class="btn btn-outline-secondary" type="submit">{{t "Discard changes"}}</button>
+    </form>
+  </div>
+</section>
+{{- end}}
+{{- end}}
+
+{{define "entries"}}
+{{- range .}}<span class="entry entry-{{.Kind}}{{if .Unknown}} entry-unknown{{end}}"{{if .Unknown}} title="{{t "Not a user on this server"}}"{{end}}>{{.Text}}{{with .Ports}}<span class="entry-ports">:{{.}}</span>{{end}}</span>{{end}}
+{{- end}}
+
+{{define "suggest"}}
+{{- if .}}
+<div class="suggest"><span class="suggest-label">{{t "Add:"}}</span>
+  {{- range .}}<button type="button" class="entry entry-{{.Kind}}" data-value="{{.Value}}">{{.Value}}</button>{{end}}
+</div>
+{{- end}}
+{{- end}}
+
+{{define "uses"}}{{if .}}{{n . "%d place" "%d places"}}{{else}}<span class="text-body-secondary">{{t "unused"}}</span>{{end}}{{end}}
+
+{{define "also-has"}}{{with .}}<div class="sub">{{t "Also has"}} {{range $i, $o := .}}{{if $i}}, {{end}}<span class="mono">{{$o}}</span>{{end}} {{t "(see the Text tab)."}}</div>{{end}}{{end}}
+
+{{define "delete-named"}}
+<form method="post" action="{{.Action}}" hx-disabled-elt="find button">
+  <input type="hidden" name="rev" value="{{.Rev}}">
+  <input type="hidden" name="op" value="delete">
+  <input type="hidden" name="name" value="{{.Name}}">
+  <button class="btn btn-sm btn-outline-danger" type="submit" aria-label="{{t "Delete %s" .Name}}">{{t "Delete"}}</button>
+</form>
+{{- end}}
+
+{{define "policy-head"}}
+<div class="page-head">
+  <div>
+    <h1>{{t "Policy"}}</h1>
+    <p class="page-sub">{{t .Intro}}</p>
+  </div>
+  {{- if .CanEdit}}
+  <div class="head-actions"><a class="btn btn-outline-primary" href="/policy/{{.Tab}}?edit=new">{{t .AddLabel}}</a></div>
+  {{- end}}
+</div>
+{{template "policy-tabs" .Tab}}
+{{template "draft-bar" .DraftBar}}
+{{- if .FileMode}}
+<div class="alert alert-warning">{{th "headscale reads this policy from a file (<span class=\"mono\">policy.mode: file</span>), so it can be shown but not changed here. To edit it here, set <span class=\"mono\">policy.mode: database</span> in headscale's configuration and import the file once with <span class=\"mono\">headscale policy set -f &lt;file&gt;</span>. On a headscale-os appliance, <span class=\"mono\">headscale-os-policy-to-db</span> does both."}}</div>
+{{- end}}
+{{- with .ParseError}}<div class="alert alert-danger">{{.}}</div>{{end}}
+{{- range .Warnings}}<div class="alert alert-warning">{{.}}</div>{{end}}
+{{- with .Odd}}
+<div class="alert alert-info">{{th "Some entries have a shape this view does not show; they stay as they are and can be changed on the <a href=\"/policy\">Text</a> tab:"}} {{range $i, $o := .}}{{if $i}}; {{end}}{{$o}}{{end}}.</div>
+{{- end}}
+{{- end}}
+
+{{define "form-buttons"}}
+<div class="form-actions">
+  <button class="btn btn-primary" type="submit">{{if .Form.New}}{{t "Add"}}{{else}}{{t "Apply change"}}{{end}}</button>
+  <a class="btn btn-link" href="/policy/{{.Tab}}">{{t "Cancel"}}</a>
+  <span class="sub-inline">{{t "headscale checks the change; it is saved only after you review it."}}</span>
+</div>
+{{- end}}

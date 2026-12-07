@@ -1,0 +1,90 @@
+{{define "content"}}
+{{template "alerts" .}}
+<div class="page-head">
+  <div>
+    <h1>{{t "Pre-auth keys"}}</h1>
+    <p class="page-sub">{{th "A pre-auth key lets a device join without anyone approving it: <span class=\"mono\">tailscale up --auth-key=…</span>"}}</p>
+  </div>
+</div>
+
+{{- with .Keys.Created}}
+<section class="panel panel-new-key" aria-labelledby="h-new-key">
+  <h2 id="h-new-key">{{t "New key"}} <span class="sub-inline">{{.Summary}}</span></h2>
+  <label class="form-label" for="new-key">{{t "Key"}}</label>
+  <div class="copy-row">
+    <input class="form-control mono select-all" id="new-key" value="{{.Key}}" readonly>
+    <button class="btn btn-outline-primary" type="button" data-copy="new-key">{{t "Copy"}}</button>
+  </div>
+  <label class="form-label mt-3" for="new-command">{{t "Command for the device"}}</label>
+  <div class="copy-row">
+    <input class="form-control mono select-all" id="new-command" value="{{.Command}}" readonly>
+    <button class="btn btn-outline-primary" type="button" data-copy="new-command">{{t "Copy"}}</button>
+  </div>
+</section>
+{{- end}}
+
+<form method="post" action="/keys" class="panel create-key" hx-disabled-elt="find button">
+  <input type="hidden" name="op" value="create">
+  <div>
+    <label class="form-label" for="key-user">{{t "User"}}</label>
+    <select class="form-select" id="key-user" name="user">
+      <option value="">{{t "No user: tagged devices only"}}</option>
+      {{- range .Keys.Users}}
+      <option value="{{.ID}}"{{if eq .ID $.Keys.UserID}} selected{{end}}>{{.Name}}</option>
+      {{- end}}
+    </select>
+  </div>
+  <div>
+    <label class="form-label" for="key-tags">{{t "Tags"}} <span class="optional">{{t "needed without a user"}}</span></label>
+    <input class="form-control mono" id="key-tags" name="tags" value="{{.Keys.TagsInput}}" placeholder="tag:server" autocomplete="off" spellcheck="false">
+  </div>
+  <div>
+    <label class="form-label" for="key-lifetime">{{t "Valid for"}}</label>
+    <select class="form-select" id="key-lifetime" name="lifetime">
+      {{- range .Keys.Lifetimes}}
+      <option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{t .Label}}</option>
+      {{- end}}
+    </select>
+  </div>
+  <div class="create-key-flags">
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="reusable" value="1" id="key-reusable"{{if .Keys.Reusable}} checked{{end}}>
+      <label class="form-check-label" for="key-reusable">{{t "Reusable"}} <span class="sub-inline">{{t "for several devices"}}</span></label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="ephemeral" value="1" id="key-ephemeral"{{if .Keys.Ephemeral}} checked{{end}}>
+      <label class="form-check-label" for="key-ephemeral">{{t "Ephemeral"}} <span class="sub-inline">{{t "device is removed when it goes offline"}}</span></label>
+    </div>
+  </div>
+  <div class="create-key-submit"><button class="btn btn-primary" type="submit">{{t "Create key"}}</button></div>
+</form>
+
+<div class="table-card">
+  <table class="table list mb-0">
+    <thead><tr><th scope="col">{{t "Key"}}</th><th scope="col">{{t "For"}}</th><th scope="col">{{t "Type"}}</th><th scope="col">{{t "State"}}</th><th scope="col">{{t "Expires"}}</th><th scope="col">{{t "Created"}}</th><th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th></tr></thead>
+    <tbody>
+    {{- range .Keys.Rows}}
+    <tr id="key-{{.ID}}">
+      <td class="mono">{{.Prefix}}</td>
+      <td>{{.User}}{{range .Tags}}<span class="chip">{{.}}</span>{{end}}</td>
+      <td>{{if .Reusable}}{{t "reusable"}}{{else}}{{t "single use"}}{{end}}{{if .Ephemeral}}, {{t "ephemeral"}}{{end}}</td>
+      <td class="{{.StateClass}}">{{t .State}}</td>
+      <td class="nowrap">{{.Expires}}</td>
+      <td class="nowrap">{{.Created}}</td>
+      <td class="row-actions">
+        {{- if .Active}}
+        <form method="post" action="/keys" hx-disabled-elt="find button"><input type="hidden" name="op" value="expire"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-sm btn-outline-secondary" type="submit">{{t "Expire"}}</button></form>
+        {{- end}}
+        <form method="post" action="/keys" hx-disabled-elt="find button"><input type="hidden" name="op" value="delete"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-sm btn-outline-danger" type="submit">{{t "Delete"}}</button></form>
+      </td>
+    </tr>
+    {{- else}}
+    <tr><td colspan="7" class="empty">{{if .Keys.ShowAll}}{{t "No pre-auth keys."}}{{else}}{{t "No active pre-auth keys."}}{{end}}</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+{{- if .Keys.Inactive}}
+<p class="live-note">{{if .Keys.ShowAll}}<a href="/keys">{{t "Show active keys only"}}</a>{{else}}<a href="/keys?all=1">{{n .Keys.Inactive "Show %d expired or used key" "Show %d expired or used keys"}}</a>{{end}}</p>
+{{- end}}
+{{end}}

@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and cross-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify vendored frontend files
+        run: scripts/vendor.sh --check
+      - name: Build (gofmt, vet, unit tests, all targets)
+        run: scripts/build.sh
+      - name: Fetch and verify headscale
+        run: scripts/fetch-headscale.sh 0.29.8 amd64
+      - name: Browser check (headless Chrome, offline)
+        run: scripts/browser-check.sh
+      - name: Container check (image as a NAS runs it, offline)
+        run: scripts/container-check.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: browser-check-${{ github.sha }}
+          path: .cache/browser-check/
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hsadmin-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  integration:
+    name: Integration tests (headscale 0.29.8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify headscale
+        run: scripts/fetch-headscale.sh 0.29.8 amd64
+      - name: Run integration tests (offline container)
+        run: scripts/integration.sh

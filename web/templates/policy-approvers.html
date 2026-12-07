@@ -1,0 +1,71 @@
+{{define "content"}}
+{{template "alerts" .}}
+{{- with .PolicyTab}}
+{{template "policy-head" .}}
+{{- if and .CanEdit .Form.Open}}
+<section class="panel tab-form-panel" id="edit" aria-labelledby="h-edit">
+  <h2 id="h-edit">{{if .Form.New}}{{t "New route"}}{{else}}{{t "Change %s" .Form.Old}}{{end}}</h2>
+  <form method="post" action="/policy/approvers" class="tab-form" hx-disabled-elt="find button">
+    <input type="hidden" name="rev" value="{{.Rev}}">
+    <input type="hidden" name="op" value="save">
+    <input type="hidden" name="old" value="{{.Form.Old}}">
+    <div class="tab-field">
+      <label class="form-label" for="f-name">{{t "Network"}}</label>
+      <input class="form-control mono{{if eq .Form.Field "name"}} is-invalid{{end}}" id="f-name" name="name" value="{{.Form.Name}}" required maxlength="50" placeholder="192.168.1.0/24" autocomplete="off" spellcheck="false">
+      <div class="form-text">{{t "A machine offering this network, or a part of it, gets it approved."}}</div>
+    </div>
+    <div class="tab-field">
+      <label class="form-label" for="f-list">{{t "Approved for"}}</label>
+      <textarea class="form-control mono{{if eq .Form.Field "list"}} is-invalid{{end}}" id="f-list" name="list" rows="4" autocomplete="off" spellcheck="false" placeholder="tag:router">{{.Form.List}}</textarea>
+      <div class="form-text">{{t "Machines of these users, groups or tags, one per line."}}</div>
+      {{template "suggest" .SuggestList}}
+    </div>
+    {{template "form-buttons" .}}
+  </form>
+</section>
+{{- end}}
+{{- if not .ParseError}}
+<h2 class="section-title">{{t "Routes"}}</h2>
+<div class="table-card">
+  <table class="table list mb-0">
+    <thead><tr><th scope="col">{{t "Network"}}</th><th scope="col">{{t "Approved for"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
+    <tbody>
+    {{- range .Named}}
+    <tr>
+      <td class="mono">{{.Name}}{{with .Comment}}<div class="sub">{{.}}</div>{{end}}</td>
+      <td>{{template "entries" .Entries}}</td>
+      {{- if $.PolicyTab.CanEdit}}
+      <td class="row-actions">
+        <a class="btn btn-sm btn-outline-secondary" href="/policy/approvers?edit={{.Name}}">{{t "Change"}}</a>
+        {{template "delete-named" (deleteArgs "/policy/approvers" $.PolicyTab.Rev .Name)}}
+      </td>
+      {{- end}}
+    </tr>
+    {{- else}}
+    <tr><td colspan="3" class="empty">{{t "No routes are approved automatically: approve them on each machine's page."}}</td></tr>
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+
+<section class="panel exit-panel" aria-labelledby="h-exit">
+  <h2 id="h-exit">{{t "Exit nodes"}}</h2>
+  <p class="panel-help">{{t "Machines of these users, groups or tags become exit nodes without approval when they offer it."}}{{if not .ExitNode}} {{t "Nobody yet."}}{{end}}</p>
+  {{- if .CanEdit}}
+  <form method="post" action="/policy/approvers" class="tab-form" hx-disabled-elt="find button">
+    <input type="hidden" name="rev" value="{{.Rev}}">
+    <input type="hidden" name="op" value="exit">
+    <div class="tab-field">
+      <label class="visually-hidden" for="f-exit">{{t "Exit nodes approved for"}}</label>
+      <textarea class="form-control mono{{if eq .Form.Field "exit"}} is-invalid{{end}}" id="f-exit" name="exit" rows="3" autocomplete="off" spellcheck="false" placeholder="tag:exit">{{.ExitList}}</textarea>
+      {{template "suggest" .SuggestList}}
+    </div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{t "Apply change"}}</button></div>
+  </form>
+  {{- else}}
+  <p>{{template "entries" .ExitNode}}</p>
+  {{- end}}
+</section>
+{{- end}}
+{{- end}}
+{{end}}

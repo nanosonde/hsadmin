@@ -1,0 +1,22 @@
+{{define "counts"}}{{n .Total "%d machine" "%d machines"}} · {{t "%d online" .Online}}{{if .Expiring}} · <a class="expiring-link" href="/machines?state=expiring">{{n .Expiring "%d key expiring" "%d keys expiring"}}</a>{{end}}{{if or .Filter.Q .Filter.State}} · {{t "%d shown" (len .Rows)}}{{end}}{{end}}
+
+{{define "routes"}}{{range .}}<div>{{.Label}} {{if .Approved}}<span class="text-success">{{t "approved"}}</span>{{else}}<span class="text-warning-emphasis">{{t "pending"}}</span>{{end}}</div>{{else}}<span class="text-body-secondary">—</span>{{end}}{{end}}
+
+{{define "rows"}}
+{{- range .Rows}}
+<tr id="node-{{.ID}}"{{if .Flash}} class="flash"{{end}}>
+  <td><a class="row-link" href="/machines/{{.ID}}">{{.Name}}</a>{{if ne .HostName .Name}}<div class="sub">{{.HostName}}</div>{{end}}</td>
+  <td>{{if .User}}{{.User}}{{else}}<span class="text-body-secondary">{{t "(tagged)"}}</span>{{end}}</td>
+  <td class="mono">{{.IPv4}}{{if .IPv6}}<div class="sub">{{.IPv6}}</div>{{end}}</td>
+  <td>{{range .Tags}}<span class="chip">{{.}}</span>{{end}}</td>
+  <td class="mono small">{{template "routes" .Routes}}</td>
+  <td><span class="state"><span class="dot {{if .Online}}dot-on{{else}}dot-off{{end}}" aria-hidden="true"></span>{{.Status}}</span></td>
+  <td class="nowrap {{.ExpiryClass}}">{{.Expiry}}</td>
+</tr>
+{{- else}}
+<tr><td colspan="7" class="empty">{{if .Total}}{{t "No machine matches the filter."}}{{else if .Configured}}{{t "No machines yet, or headscale is not reachable."}}{{else}}{{t "Not connected to headscale."}}{{end}}</td></tr>
+{{- end}}
+{{- if .OOB}}
+<template><span id="counts" hx-swap-oob="true">{{template "counts" .}}</span></template>
+{{- end}}
+{{end}}

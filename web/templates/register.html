@@ -1,0 +1,29 @@
+{{define "content"}}
+<nav class="crumbs" aria-label="{{t "Breadcrumb"}}"><a href="/machines">{{t "Machines"}}</a> /</nav>
+<div class="narrow">
+  <h1>{{t "Add a device"}}</h1>
+  {{template "alerts" .}}
+  <ol class="steps">
+    <li>{{th "On the device, run <span class=\"mono\">tailscale up --login-server=%s</span>." .Register.Server}}</li>
+    <li>{{th "It shows a link ending in <span class=\"mono\">/register/hskey-authreq-…</span>. Paste it below within a few minutes, and choose who the device belongs to."}}</li>
+  </ol>
+  <form method="post" action="/machines/register" class="panel" hx-disabled-elt="find button">
+    <div class="mb-3">
+      <label class="form-label" for="link">{{t "Link or registration ID"}}</label>
+      <input class="form-control mono" id="link" name="link" value="{{.Register.Input}}" required autocomplete="off" spellcheck="false" placeholder="{{.Register.Server}}/register/hskey-authreq-…">
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="user">{{t "User"}}</label>
+      <select class="form-select" id="user" name="user" required>
+        <option value="">{{t "Choose…"}}</option>
+        {{- range .Register.Users}}
+        <option value="{{.Name}}"{{if eq .Name $.Register.User}} selected{{end}}>{{.Name}}{{with .DisplayName}} ({{.}}){{end}}</option>
+        {{- end}}
+      </select>
+      {{- if not .Register.Users}}<div class="form-text">{{t "No users yet."}} <a href="/users">{{t "Create one first."}}</a></div>{{end}}
+    </div>
+    <button class="btn btn-primary" type="submit">{{t "Register device"}}</button>
+  </form>
+  <p class="panel-help">{{th "headscale 0.29 cannot list devices that wait for registration, so they only appear here when you paste their link. To add devices without this step, give them a <a href=\"/keys\">pre-auth key</a>."}}</p>
+</div>
+{{end}}

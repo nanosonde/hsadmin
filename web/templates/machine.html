@@ -1,0 +1,112 @@
+{{define "content"}}
+<nav class="crumbs" aria-label="{{t "Breadcrumb"}}"><a href="/machines">{{t "Machines"}}</a> /</nav>
+{{template "alerts" .}}
+{{- if .Machine.Found}}{{with .Machine}}
+<div class="page-head">
+  <div>
+    <h1>{{.Row.Name}}</h1>
+    <p class="page-sub">{{if $.Machine.Tagged}}{{t "Tagged machine"}}{{else}}{{t "Belongs to %s" .Row.User}}{{end}}{{with .Method}} · {{.}}{{end}}{{with .Created}} · {{t "added %s" .}}{{end}}</p>
+  </div>
+</div>
+
+<section id="overview" class="panel" hx-get="/machines/{{.ID}}/overview" hx-trigger="sse:machines" hx-swap="innerHTML">
+{{template "machine-overview" .}}
+</section>
+
+<div class="panel-grid">
+  <section class="panel" aria-labelledby="h-name">
+    <h2 id="h-name">{{t "Name"}}</h2>
+    <p class="panel-help">{{th "The machine's name in the tailnet and in MagicDNS. Host name reported by the device: <span class=\"mono\">%s</span>." .Row.HostName}}</p>
+    <form method="post" action="/machines/{{.ID}}" class="inline-form" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="rename">
+      <label class="visually-hidden" for="name">{{t "New name"}}</label>
+      <input class="form-control{{if eq .Section "rename"}} is-invalid{{end}}" id="name" name="name" value="{{.NameInput}}" required maxlength="63" autocomplete="off" spellcheck="false">
+      <button class="btn btn-primary" type="submit">{{t "Rename"}}</button>
+    </form>
+  </section>
+
+  <section class="panel" aria-labelledby="h-tags">
+    <h2 id="h-tags">{{t "Tags"}}</h2>
+    <p class="panel-help">{{th "Separate tags with spaces; <span class=\"mono\">tag:</span> is added if missing. A tag needs an owner in the policy's tagOwners."}}
+      {{- if .Tagged}} {{t "A tagged machine keeps at least one tag."}}{{else}} {{th "<strong>Tagging hands the machine from %s to its tags</strong>, and it cannot go back to having no tags." .Row.User}}{{end}}</p>
+    <div class="tab-field">
+    <form method="post" action="/machines/{{.ID}}" class="inline-form" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="tags">
+      <label class="visually-hidden" for="tags">{{t "Tags"}}</label>
+      <input class="form-control mono{{if eq .Section "tags"}} is-invalid{{end}}" id="tags" name="tags" value="{{.TagsInput}}" placeholder="tag:server" autocomplete="off" spellcheck="false">
+      <button class="btn btn-primary" type="submit">{{t "Save tags"}}</button>
+    </form>
+    {{- if .TagOptions}}{{template "suggest" .TagOptions}}
+    {{- else if .PolicyRead}}<p class="panel-help mt-2 mb-0">{{if .Tags}}{{t "The policy has no other tags."}}{{else}}{{t "The policy has no tags yet."}}{{end}} <a href="/policy/tags?edit=new">{{t "Add a tag owner"}}</a>.</p>{{end}}
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-routes">
+    <h2 id="h-routes">{{t "Routes"}}</h2>
+    {{- if or .Routes .ExitAnnounced .ExitApproved}}
+    <p class="panel-help">{{t "Approved routes are reachable through this machine for everyone the policy allows."}}</p>
+    <form method="post" action="/machines/{{.ID}}" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="routes">
+      {{- range $i, $r := .Routes}}
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="route" value="{{$r.Prefix}}" id="route-{{$i}}"{{if $r.Approved}} checked{{end}}>
+        <label class="form-check-label" for="route-{{$i}}"><span class="mono">{{$r.Prefix}}</span>{{if not $r.Announced}} <span class="sub-inline">{{t "approved, but the device no longer announces it"}}</span>{{end}}</label>
+      </div>
+      {{- end}}
+      {{- if or .ExitAnnounced .ExitApproved}}
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="exit" value="1" id="route-exit"{{if .ExitApproved}} checked{{end}}>
+        <label class="form-check-label" for="route-exit">{{t "Use as exit node"}} <span class="sub-inline mono">0.0.0.0/0, ::/0</span>{{if not .ExitAnnounced}} <span class="sub-inline">{{t "approved, but the device no longer offers it"}}</span>{{end}}</label>
+      </div>
+      {{- end}}
+      <button class="btn btn-primary mt-3" type="submit">{{t "Save routes"}}</button>
+    </form>
+    {{- else}}
+    <p class="panel-help">{{th "This machine announces no routes. Start it with <span class=\"mono\">tailscale up --advertise-routes=192.168.1.0/24</span> or <span class=\"mono\">--advertise-exit-node</span> to offer some."}}</p>
+    {{- end}}
+  </section>
+
+  <section class="panel" aria-labelledby="h-expiry">
+    <h2 id="h-expiry">{{t "Key expiry"}}</h2>
+    <p class="panel-help">{{if .NeverExpires}}{{t "The machine's key never expires."}}{{else if .Row.Expired}}{{th "The machine's key <strong>has expired</strong>."}}{{else}}{{t "The machine's key expires %s." .Row.Expiry}}{{end}} {{t "When it expires, the device must log in again."}}</p>
+    <form method="post" action="/machines/{{.ID}}" class="inline-form" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="expire-at">
+      <label class="visually-hidden" for="expiry-date">{{t "Expiry date"}}</label>
+      <input class="form-control{{if eq .Section "expire-at"}} is-invalid{{end}}" type="date" id="expiry-date" name="date" value="{{.ExpiryDate}}" min="{{.MinDate}}" required>
+      <button class="btn btn-outline-primary" type="submit">{{t "Expire at end of day"}}</button>
+    </form>
+    {{- if not .NeverExpires}}
+    <form method="post" action="/machines/{{.ID}}" class="mt-2" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="never">
+      <button class="btn btn-outline-primary" type="submit">{{t "Never expire"}}</button>
+    </form>
+    {{- end}}
+    <form method="post" action="/machines/{{.ID}}" class="mt-3" hx-disabled-elt="find button">
+      <input type="hidden" name="op" value="expire-now">
+      <div class="form-check">
+        <input class="form-check-input{{if eq .Section "expire-now"}} is-invalid{{end}}" type="checkbox" name="confirm" value="1" id="expire-confirm" required>
+        <label class="form-check-label" for="expire-confirm">{{t "Log the device out now"}}</label>
+      </div>
+      <button class="btn btn-outline-danger mt-2" type="submit">{{t "Expire now"}}</button>
+    </form>
+  </section>
+</div>
+
+<section class="panel panel-danger" aria-labelledby="h-delete">
+  <h2 id="h-delete">{{t "Delete machine"}}</h2>
+  <p class="panel-help">{{th "The device leaves the tailnet. To join again it must log in or use a pre-auth key. Type <strong>%s</strong> to confirm." .Row.Name}}</p>
+  <form method="post" action="/machines/{{.ID}}" class="inline-form" hx-disabled-elt="find button">
+    <input type="hidden" name="op" value="delete">
+    <label class="visually-hidden" for="delete-confirm">{{t "Machine name"}}</label>
+    <input class="form-control{{if eq .Section "delete"}} is-invalid{{end}}" id="delete-confirm" name="confirm" required autocomplete="off" spellcheck="false">
+    <button class="btn btn-danger" type="submit">{{t "Delete machine"}}</button>
+  </form>
+</section>
+{{end}}
+{{- else}}
+<div class="narrow">
+  <h1>{{t "Machine not found"}}</h1>
+  <p>{{th "This machine does not exist (any more). <a href=\"/machines\">Back to the machine list</a>."}}</p>
+</div>
+{{- end}}
+{{end}}
