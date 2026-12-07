@@ -98,7 +98,11 @@ cookie=$(echo "$out" | sed -n 's/.*Set-Cookie: \(hsa_session=[^;]*\);.*/\1/p' | 
 [ -n "$cookie" ] || fail "login: $out"
 ok "login"
 
-page=$(docker exec "$stack" wget -qO- --header "Cookie: $cookie" "$base/machines")
+for _ in $(seq 1 50); do
+	page=$(docker exec "$stack" wget -qO- --header "Cookie: $cookie" "$base/machines")
+	echo "$page" | grep -q 'laptop' && break
+	sleep 0.2
+done
 echo "$page" | grep -q 'laptop' || fail "machine list (API key and server from the environment)"
 echo "$page" | grep -q 'action="/logout"' || fail "no sign-out button"
 ok "machine list with the key from HSADMIN_API_KEY"
@@ -106,7 +110,13 @@ ok "machine list with the key from HSADMIN_API_KEY"
 # Sessions and the password live in /config and survive a restart.
 docker restart "$app" >/dev/null
 for _ in $(seq 1 50); do get "$base/__hsa/ping" >/dev/null 2>&1 && break; sleep 0.2; done
-docker exec "$stack" wget -qO- --header "Cookie: $cookie" "$base/machines" | grep -q 'laptop' || fail "session lost on restart"
+# Signed in at once (sign-out button); the machines follow the first poll.
+docker exec "$stack" wget -qO- --header "Cookie: $cookie" "$base/machines" | grep -q 'action="/logout"' || fail "session lost on restart"
+for _ in $(seq 1 50); do
+	docker exec "$stack" wget -qO- --header "Cookie: $cookie" "$base/machines" | grep -q 'laptop' && break
+	sleep 0.2
+done
+docker exec "$stack" wget -qO- --header "Cookie: $cookie" "$base/machines" | grep -q 'laptop' || fail "no machines after restart"
 ok "session kept across a restart"
 
 docker exec "$app" /hsadmin reset-password | grep -q 'Password removed' || fail "reset-password"
