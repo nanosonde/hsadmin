@@ -1,0 +1,23 @@
+# hsadmin in server mode, e.g. on a NAS. Start with `docker compose up -d`,
+# then `docker compose logs hsadmin` shows the one-time link that sets the
+# sign-in password.
+services:
+  hsadmin:
+    image: ghcr.io/nanosonde/hsadmin:latest
+    restart: unless-stopped
+    user: "99:100"          # owner of ./config; Unraid's nobody:users
+    ports:
+      - "47800:47800"
+    volumes:
+      - ./config:/config
+    environment:
+      HSADMIN_SERVER: https://hs.example.net
+      # Create with: headscale apikeys create --expiration 90d
+      HSADMIN_API_KEY_FILE: /run/secrets/headscale_api_key
+      TZ: Europe/Berlin
+    secrets:
+      - headscale_api_key
+
+secrets:
+  headscale_api_key:
+    file: ./headscale_api_key.txt

@@ -1,0 +1,63 @@
+{{define "content"}}
+{{template "alerts" .}}
+{{- with .PolicyTab}}
+{{template "policy-head" .}}
+{{- if and .NoPolicy (not $.Loading)}}
+<div class="alert alert-info">{{t "headscale has no policy yet, so its default applies: every machine may reach every other."}}</div>
+{{- else if $.Loading}}
+<section class="panel">{{template "ph-lines"}}</section>
+{{- else if and .Loaded (not .ParseError)}}
+{{- with .Diagram}}
+<form method="get" action="/policy/diagram" class="dia-focus">
+  <label for="focus">{{t "Show only:"}}</label>
+  <select class="form-select form-select-sm" id="focus" name="focus">
+    <option value="">{{t "the whole policy"}}</option>
+    {{- range .Choices}}
+    <optgroup label="{{.Label}}">{{range .Names}}<option value="{{.}}"{{if eq . $.PolicyTab.Diagram.Focus}} selected{{end}}>{{.}}</option>{{end}}</optgroup>
+    {{- end}}
+  </select>
+  <button class="btn btn-sm btn-outline-secondary" type="submit">{{t "Show"}}</button>
+  {{- if .Focus}}
+  <a class="btn btn-sm btn-link" href="/policy/diagram">{{t "Show the whole policy"}}</a>
+  {{- end}}
+</form>
+{{- range .Parts}}
+<section class="panel dia-panel">
+  {{- with .Title}}<h2>{{.}}</h2>{{end}}
+  {{- if .Rules}}
+  <div class="dia-scroll">
+    <svg class="dia" viewBox="{{.ViewBox}}" role="group" aria-label="{{if .Title}}{{.Title}}{{else}}{{t "Diagram of the policy"}}{{end}}">
+      {{- range .Rules}}
+      <g class="dia-rule dia-{{.Kind}}">
+        {{- range .Lines}}<path d="{{.}}"/>{{end}}
+        <a href="{{.Href}}"><title>{{.Title}}</title>
+          <rect x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}" rx="6"/>
+          <text class="dia-head" x="{{.TextX}}" y="{{.TextY}}">{{.Text}}</text>
+          {{- $x := .TextX}}{{range .Rows}}
+          <text class="dia-sub" x="{{$x}}" y="{{.Y}}">{{.Text}}</text>
+          {{- end}}
+        </a>
+      </g>
+      {{- end}}
+      {{- range .Names}}
+      <a class="dia-name dia-{{.Kind}}{{if .Unknown}} dia-unknown{{end}}" href="/policy/diagram?focus={{.Name}}"><title>{{.Title}}</title>
+        <rect x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}" rx="6"/>
+        <text x="{{.TextX}}" y="{{.TextY}}">{{.Text}}</text>
+        {{- if .Sub}}
+        <text class="dia-sub" x="{{.TextX}}" y="{{.SubY}}">{{.Sub}}</text>
+        {{- end}}
+      </a>
+      {{- end}}
+    </svg>
+  </div>
+  {{- else}}
+  <p class="panel-help m-0">{{.Empty}}</p>
+  {{- end}}
+</section>
+{{- end}}
+<p class="panel-help">{{t "Click a name to see only what concerns it, or a rule to open it."}} {{if .Focus}}{{t "A user stands for their machines without tags; for a tagged machine, choose its tag."}}{{end}}
+  {{- if .SSH}} {{t "Dashed lines are SSH logins: they also need a rule or grant that allows port 22."}}{{end}}</p>
+{{- end}}
+{{- end}}
+{{- end}}
+{{end}}

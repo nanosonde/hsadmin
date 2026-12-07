@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!-- Unraid Docker template for hsadmin. Install: copy this file to
+     /boot/config/plugins/dockerMan/templates-user/my-hsadmin.xml, then
+     Docker → Add Container → Template: hsadmin. -->
+<Container version="2">
+  <Name>hsadmin</Name>
+  <Repository>ghcr.io/nanosonde/hsadmin:latest</Repository>
+  <Registry>https://github.com/nanosonde/hsadmin/pkgs/container/hsadmin</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/nanosonde/hsadmin/issues</Support>
+  <Project>https://github.com/nanosonde/hsadmin</Project>
+  <Overview>Admin UI for a headscale server: machines, users, pre-auth keys and the ACL policy, with live status. On first start the container log shows a one-time link to set the sign-in password. The headscale API key comes from HSADMIN_API_KEY.</Overview>
+  <Category>Network:Management Tools:</Category>
+  <WebUI>http://[IP]:[PORT:47800]/</WebUI>
+  <ExtraParams>--user 99:100</ExtraParams>
+  <Config Name="Web UI port" Target="47800" Default="47800" Mode="tcp" Description="Port of the web UI." Type="Port" Display="always" Required="true" Mask="false">47800</Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/hsadmin" Mode="rw" Description="Password hash, sessions, settings and the policy history." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/hsadmin</Config>
+  <Config Name="headscale server" Target="HSADMIN_SERVER" Default="" Mode="" Description="Address of your headscale server, e.g. https://hs.example.net (the login server of your Tailscale clients). Leave empty to enter it in the UI." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="headscale API key" Target="HSADMIN_API_KEY" Default="" Mode="" Description="Create on the headscale server: headscale apikeys create --expiration 90d. Restart the container after changing it." Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="TLS certificate" Target="HSADMIN_TLS_CERT" Default="" Mode="" Description="Optional: path inside the container to a PEM certificate (mount it below) to serve HTTPS directly." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="TLS key" Target="HSADMIN_TLS_KEY" Default="" Mode="" Description="Optional: path inside the container to the certificate's PEM private key." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Certificates" Target="/certs" Default="" Mode="ro" Description="Optional: folder with the certificate and key, e.g. /mnt/user/appdata/hsadmin-certs." Type="Path" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Trusted proxies" Target="HSADMIN_TRUSTED_PROXIES" Default="" Mode="" Description="Optional: IPs or CIDRs of a reverse proxy (SWAG, Nginx Proxy Manager, …) whose X-Forwarded-* headers count, comma-separated." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Allowed host names" Target="HSADMIN_ALLOWED_HOSTS" Default="" Mode="" Description="Optional: host names the UI may be reached at, comma-separated (default: any)." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+</Container>

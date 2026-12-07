@@ -1,0 +1,65 @@
+{{define "content"}}
+<nav class="crumbs" aria-label="{{t "Breadcrumb"}}"><a href="/policy">{{t "Policy"}}</a> / <a href="/policy/history">{{t "History"}}</a> /</nav>
+{{template "alerts" .}}
+{{- if .History.Found}}{{with .History}}
+<div class="page-head">
+  <div>
+    <h1>{{t "Version of %s" .Entry.Time}}</h1>
+    <p class="page-sub">{{t .Entry.Kind}} · {{n .Entry.Lines "%d line" "%d lines"}} · SHA-256 <span class="mono">{{.Entry.Short}}</span></p>
+  </div>
+  {{- if and .Loaded (not .Current)}}
+  <div class="head-actions"><a class="btn btn-primary" href="/policy?restore={{.Entry.ID}}">{{t "Load into editor"}}</a></div>
+  {{- end}}
+</div>
+
+{{- if .Current}}
+<div class="alert alert-info">{{t "This version is the server's current policy."}}</div>
+{{- end}}
+
+<section class="panel version-view" aria-labelledby="h-version">
+  <div class="version-head">
+    <h2 id="h-version">{{if .Changes}}{{t "This version"}}{{else}}{{t "Full text"}}{{end}}</h2>
+    {{- if .Changes}}
+    <div class="btn-group btn-group-sm" role="group" aria-label="{{t "Show"}}">
+      <input type="radio" class="btn-check" name="view" id="view-changes" autocomplete="off" checked{{if $.Loading}} disabled{{end}}>
+      <label class="btn btn-outline-primary" for="view-changes">{{t "Changes"}}</label>
+      <input type="radio" class="btn-check" name="view" id="view-full" autocomplete="off"{{if $.Loading}} disabled{{end}}>
+      <label class="btn btn-outline-primary" for="view-full">{{t "Full text"}}</label>
+    </div>
+    {{- end}}
+  </div>
+  {{- if .Changes}}
+  <div class="version-changes">
+    <p class="panel-help">{{t "Compared with the version recorded before it:"}} <a href="/policy/history/{{.Prev.ID}}">{{.Prev.Time}}</a> · <strong class="diff-count-add">+{{.Changes.Added}}</strong> <strong class="diff-count-del">−{{.Changes.Removed}}</strong></p>
+    {{- if or .Changes.Hunks .Changes.Whitespace}}
+    {{template "diff" .Changes}}
+    {{- else}}
+    <p>{{t "The text is the same."}}</p>
+    {{- end}}
+  </div>
+  {{- else if not .Prev.ID}}
+  <p class="panel-help">{{t "There is no earlier version here to compare it with."}}</p>
+  {{- end}}
+  <pre class="policy-pre version-full">{{.Text}}</pre>
+</section>
+
+{{- if .Current}}
+{{- else if .Diff}}
+<details class="panel">
+  <summary>{{t "What restoring it would change"}}</summary>
+  <p class="panel-help">{{if eq .Diff.Removed 1}}{{th "Against the server's current version it adds <strong class=\"diff-count-add\">%s</strong> and removes <strong class=\"diff-count-del\">%s</strong> line." .Diff.Added .Diff.Removed}}{{else}}{{th "Against the server's current version it adds <strong class=\"diff-count-add\">%s</strong> and removes <strong class=\"diff-count-del\">%s</strong> lines." .Diff.Added .Diff.Removed}}{{end}} {{t "Loading it into the editor saves nothing yet."}}</p>
+  {{template "diff" .Diff}}
+</details>
+{{- else if $.Loading}}
+<section class="panel">{{template "ph-lines"}}</section>
+{{- end}}
+{{end}}
+{{- else if .Loading}}
+<div class="page-head"><div><h1>{{template "ph" "l"}}</h1></div></div>
+{{- else}}
+<div class="narrow">
+  <h1>{{t "Version not found"}}</h1>
+  <p><a href="/policy/history">{{t "Back to the history"}}</a>.</p>
+</div>
+{{- end}}
+{{end}}

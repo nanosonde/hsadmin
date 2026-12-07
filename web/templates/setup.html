@@ -1,0 +1,97 @@
+{{define "content"}}
+<div class="narrow">
+  <h1>{{t "Settings"}}</h1>
+  {{template "alerts" .}}
+
+  <section class="panel" aria-labelledby="h-connection">
+  <h2 id="h-connection">{{t "Connection to headscale"}}</h2>
+  <p class="panel-help">{{t "hsadmin talks to your headscale server's API with an API key. The key is stored in %s and never reaches the browser." .Setup.StoreName}}</p>
+
+  {{with .Setup.Error}}<div class="alert alert-danger" role="alert">{{t .}}</div>{{end}}
+
+  <form method="post" action="/setup" class="setup-form" hx-disabled-elt="find button">
+    <div class="mb-3">
+      <label class="form-label" for="server">{{t "Server address"}}</label>
+      <input class="form-control" id="server" name="server" type="text" required value="{{.Setup.Server}}" placeholder="hs.example.net" autocomplete="url" spellcheck="false"{{if .Setup.ServerFixed}} readonly{{end}}>
+      <div class="form-text">
+        {{- if .Setup.ServerFixed}}{{t "Set by HSADMIN_SERVER."}}
+        {{- else}}{{t "The address your Tailscale clients use as login server. https:// is required; plain http:// only for localhost (for example an SSH tunnel)."}}{{end}}</div>
+    </div>
+    {{- if .Setup.ServerMode}}
+    <div class="mb-3">
+      <div class="form-label">{{t "API key"}}</div>
+      {{- if .Setup.KeyMissing}}
+      <div class="alert alert-warning mb-0" role="alert">{{th "No API key set. Create one on the server with <code>headscale apikeys create --expiration 90d</code>, put it into the container's <code>HSADMIN_API_KEY</code> variable (or a file named by <code>HSADMIN_API_KEY_FILE</code>) and restart the container."}}</div>
+      {{- else}}
+      <p class="form-text mt-0">{{th "From the container's environment (<code>HSADMIN_API_KEY</code> or <code>HSADMIN_API_KEY_FILE</code>). To replace it, change the variable and restart the container."}}</p>
+      {{- end}}
+    </div>
+    {{- else}}
+    <div class="mb-3">
+      <label class="form-label" for="api_key">{{t "API key"}}</label>
+      <input class="form-control mono" id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false"{{if not (or .Setup.HasKey .Setup.KeyFromEnv)}} required{{end}} placeholder="hskey-api-…">
+      <div class="form-text">
+        {{- if .Setup.KeyFromEnv}}{{t "Leave empty to use the key from HSADMIN_API_KEY."}}
+        {{- else if .Setup.HasKey}}{{t "Leave empty to keep the stored key."}}
+        {{- end}}
+        {{th "Create one on the server with <code>headscale apikeys create --expiration 90d</code>. Short-lived keys limit the damage if one leaks."}}
+      </div>
+    </div>
+    {{- end}}
+    <button class="btn btn-primary" type="submit">{{t "Check and connect"}}</button>
+  </form>
+
+  {{- with .Setup.Key}}
+  <div id="api-key" class="key-facts">
+    <h3>{{t "API key in use"}}</h3>
+    <p class="mb-1"><span class="mono">{{.Prefix}}…</span> · {{if .Expires}}{{t "expires %s" .Expires}} <span class="{{.Class}}">({{.In}})</span>{{else}}<span class="{{.Class}}">{{.In}}</span>{{end}}</p>
+    {{- if .Advice}}
+    <p class="panel-help mb-0">{{th "Keys that never expire, or live longer than 90 days, stay valid if they leak. Create a new key with <code>headscale apikeys create --expiration 90d</code>, connect with it above, then expire the old one with <code>headscale apikeys expire --prefix %s</code>." .Prefix}}</p>
+    {{- else}}
+    <p class="panel-help mb-0">{{t "hsadmin warns in the header 14 days before the key expires. Then create a new one and connect with it above."}}</p>
+    {{- end}}
+  </div>
+  {{- end}}
+  </section>
+
+  {{- if .Setup.ServerMode}}
+  <section class="panel" aria-labelledby="h-password">
+    <h2 id="h-password">{{t "Sign-in password"}}</h2>
+    <p class="panel-help">{{t "Changing the password signs out every other browser."}}</p>
+    {{with .Setup.PasswordError}}<div class="alert alert-danger" role="alert">{{t .}}</div>{{end}}
+    <form method="post" action="/settings/password" class="setup-form" hx-disabled-elt="find button">
+      <div class="mb-3">
+        <label class="form-label" for="current">{{t "Current password"}}</label>
+        <input class="form-control" id="current" name="current" type="password" required autocomplete="current-password">
+      </div>
+      {{template "new-password" .}}
+      <button class="btn btn-primary" type="submit">{{t "Change password"}}</button>
+    </form>
+  </section>
+  {{- end}}
+
+  <section class="panel" aria-labelledby="h-display">
+    <h2 id="h-display">{{t "Language and appearance"}}</h2>
+    {{with .Setup.SettingsError}}<div class="alert alert-danger" role="alert">{{.}}</div>{{end}}
+    <form method="post" action="/settings" class="settings-form" hx-disabled-elt="find button">
+      <div>
+        <label class="form-label" for="language">{{t "Language"}}</label>
+        <select class="form-select" id="language" name="language">
+          <option value=""{{if eq .Setup.Language ""}} selected{{end}}>{{t "Like the browser"}}</option>
+          <option value="de" lang="de"{{if eq .Setup.Language "de"}} selected{{end}}>Deutsch</option>
+          <option value="en" lang="en"{{if eq .Setup.Language "en"}} selected{{end}}>English</option>
+        </select>
+      </div>
+      <div>
+        <label class="form-label" for="theme">{{t "Appearance"}}</label>
+        <select class="form-select" id="theme" name="theme">
+          <option value=""{{if eq .Setup.Theme ""}} selected{{end}}>{{t "Like the system"}}</option>
+          <option value="light"{{if eq .Setup.Theme "light"}} selected{{end}}>{{t "Light"}}</option>
+          <option value="dark"{{if eq .Setup.Theme "dark"}} selected{{end}}>{{t "Dark"}}</option>
+        </select>
+      </div>
+      <div class="settings-submit"><button class="btn btn-primary" type="submit">{{t "Save"}}</button></div>
+    </form>
+  </section>
+</div>
+{{end}}

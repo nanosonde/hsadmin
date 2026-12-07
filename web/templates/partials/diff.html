@@ -1,0 +1,17 @@
+{{define "diff"}}
+{{- if .Whitespace}}<p class="panel-help">{{t "Only the line break at the end of the text differs."}}</p>{{end}}
+{{- if .Hunks}}
+<div class="diff">
+  <table class="diff-table">
+    {{- range .Hunks}}
+    <tbody>
+      <tr class="diff-hunk"><td colspan="4">{{.Header}}</td></tr>
+      {{- range .Lines}}
+      <tr class="{{.Class}}"><td class="diff-num">{{.Old}}</td><td class="diff-num">{{.New}}</td><td class="diff-sign">{{.Sign}}</td><td class="diff-text">{{.Text}}</td></tr>
+      {{- end}}
+    </tbody>
+    {{- end}}
+  </table>
+</div>
+{{- end}}
+{{- end}}

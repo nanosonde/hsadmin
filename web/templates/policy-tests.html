@@ -1,0 +1,69 @@
+{{define "content"}}
+{{template "alerts" .}}
+{{- with .PolicyTab}}
+{{template "policy-head" .}}
+{{- if and .CanEdit .Form.Open}}
+<section class="panel tab-form-panel" id="edit" aria-labelledby="h-edit">
+  <h2 id="h-edit">{{if .Form.New}}{{t "New test"}}{{else}}{{t "Change test %d" .Form.Num}}{{end}}</h2>
+  <form method="post" action="/policy/tests" class="tab-form" hx-disabled-elt="find button">
+    <input type="hidden" name="rev" value="{{.Rev}}">
+    <input type="hidden" name="op" value="save">
+    <input type="hidden" name="rule" value="{{if .Form.New}}new{{else}}{{.Form.Num}}{{end}}">
+    <div class="tab-columns">
+      <div class="tab-field">
+        <label class="form-label" for="f-src">{{t "From"}}</label>
+        <input class="form-control mono{{if eq .Form.Field "src"}} is-invalid{{end}}" id="f-src" name="src" value="{{.Form.Src}}" data-single maxlength="200" autocomplete="off" spellcheck="false" placeholder="group:family">
+        <div class="form-text">{{t "One source. Users, groups and tags need at least one machine, here and in the destinations; otherwise headscale refuses the policy."}}</div>
+        {{template "suggest" .SuggestSrc}}
+      </div>
+      <div class="tab-field">
+        <label class="form-label" for="f-proto">{{t "Protocol"}} <span class="optional">{{t "optional"}}</span></label>
+        <input class="form-control mono{{if eq .Form.Field "proto"}} is-invalid{{end}}" id="f-proto" name="proto" value="{{.Form.Proto}}" list="protocols" maxlength="20" autocomplete="off" spellcheck="false" placeholder="{{t "TCP or UDP"}}">
+        <datalist id="protocols"><option value="tcp"><option value="udp"><option value="sctp"></datalist>
+      </div>
+    </div>
+    <div class="tab-columns">
+      <div class="tab-field">
+        <label class="form-label" for="f-accept">{{t "Must be reachable"}}</label>
+        <textarea class="form-control mono{{if eq .Form.Field "accept"}} is-invalid{{end}}" id="f-accept" name="accept" rows="4" autocomplete="off" spellcheck="false" placeholder="tag:server:443">{{.Form.Accept}}</textarea>
+        <div class="form-text">{{th "One per line, each with one port: <span class=\"mono\">tag:nas:445</span>."}}</div>
+        {{template "suggest" .SuggestDst}}
+      </div>
+      <div class="tab-field">
+        <label class="form-label" for="f-deny">{{t "Must be blocked"}}</label>
+        <textarea class="form-control mono{{if eq .Form.Field "deny"}} is-invalid{{end}}" id="f-deny" name="deny" rows="4" autocomplete="off" spellcheck="false" placeholder="tag:server:22">{{.Form.Deny}}</textarea>
+        <div class="form-text">{{th "One per line, each with one port: <span class=\"mono\">tag:nas:445</span>."}}</div>
+        {{template "suggest" .SuggestDst}}
+      </div>
+    </div>
+    {{template "form-buttons" .}}
+  </form>
+</section>
+{{- end}}
+{{- if not .ParseError}}
+<div class="table-card">
+  <table class="table list rules mb-0">
+    <thead><tr><th scope="col">#</th><th scope="col">{{t "From"}}</th><th scope="col">{{t "Must be reachable"}}</th><th scope="col">{{t "Must be blocked"}}</th><th scope="col">{{t "Protocol"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
+    <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 6}}{{else}}
+    {{- range .Rules}}
+    <tr id="rule-{{.Num}}">
+      <td class="rule-num">{{.Num}}</td>
+      <td>{{with .Comment}}<div class="rule-comment">{{.}}</div>{{end}}{{template "entries" .Src}}{{template "also-has" .Other}}</td>
+      <td>{{template "entries" .Accept}}</td>
+      <td>{{template "entries" .Deny}}</td>
+      <td class="mono">{{if .Proto}}{{.Proto}}{{else}}{{t "TCP or UDP"}}{{end}}</td>
+      {{- if $.PolicyTab.CanEdit}}
+      <td class="row-actions">{{template "row-edit" deleteArgs "/policy/tests" $.PolicyTab.Rev (print .Num)}}</td>
+      {{- end}}
+    </tr>
+    {{- else}}
+    <tr><td colspan="6" class="empty">{{t "No tests."}}</td></tr>
+    {{- end}}
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+{{- end}}
+{{- end}}
+{{end}}

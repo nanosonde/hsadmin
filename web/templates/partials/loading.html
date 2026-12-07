@@ -1,0 +1,17 @@
+{{/* Placeholders for headscale's data in a page's skeleton (see deferred
+     in internal/server/deferred.go). The page's own template shows them
+     where .Loading is set. */}}
+
+{{/* ph is one placeholder; its argument is the width: "s", "m" or "l". */}}
+{{define "ph"}}<span class="placeholder ph-{{.}}" aria-hidden="true"></span>{{end}}
+
+{{/* ph-rows are three table rows; the argument is the number of columns. */}}
+{{define "ph-rows"}}
+{{- $cols := .}}
+{{- range seq 3}}
+    <tr class="ph-row" aria-hidden="true">{{range seq $cols}}<td><span class="placeholder"></span></td>{{end}}</tr>
+{{- end}}
+{{- end}}
+
+{{/* ph-lines stand for a block of text. */}}
+{{define "ph-lines"}}<div class="ph-lines" aria-hidden="true">{{range seq 8}}<span class="placeholder"></span>{{end}}</div>{{end}}

@@ -1,0 +1,74 @@
+{{define "content"}}
+{{template "alerts" .}}
+{{- with .PolicyTab}}
+{{template "policy-head" .}}
+{{- if and .CanEdit .Form.Open}}
+<section class="panel tab-form-panel" id="edit" aria-labelledby="h-edit">
+  <h2 id="h-edit">{{if .Form.New}}{{t "New grant"}}{{else}}{{t "Change grant %d" .Form.Num}}{{end}}</h2>
+  <form method="post" action="/policy/grants" class="tab-form" hx-disabled-elt="find button">
+    <input type="hidden" name="rev" value="{{.Rev}}">
+    <input type="hidden" name="op" value="save">
+    <input type="hidden" name="rule" value="{{if .Form.New}}new{{else}}{{.Form.Num}}{{end}}">
+    <div class="tab-columns">
+      <div class="tab-field">
+        <label class="form-label" for="f-src">{{t "From (sources)"}}</label>
+        <textarea class="form-control mono{{if eq .Form.Field "src"}} is-invalid{{end}}" id="f-src" name="src" rows="4" autocomplete="off" spellcheck="false" placeholder="group:family">{{.Form.Src}}</textarea>
+        <div class="form-text">{{th "One per line: users (<span class=\"mono\">name@</span>), groups, tags, hosts, addresses, or <span class=\"mono\">*</span> for everyone."}}</div>
+        {{template "suggest" .SuggestSrc}}
+      </div>
+      <div class="tab-field">
+        <label class="form-label" for="f-dst">{{t "To (destinations without ports)"}}</label>
+        <textarea class="form-control mono{{if eq .Form.Field "dst"}} is-invalid{{end}}" id="f-dst" name="dst" rows="4" autocomplete="off" spellcheck="false" placeholder="tag:server">{{.Form.Dst}}</textarea>
+        <div class="form-text">{{th "One per line, without ports: <span class=\"mono\">tag:nas</span>, <span class=\"mono\">group:admins</span>, <span class=\"mono\">192.168.1.0/24</span>."}}</div>
+        {{template "suggest" .SuggestDst}}
+      </div>
+    </div>
+    <div class="tab-columns">
+      <div class="tab-field">
+        <label class="form-label" for="f-ip">{{t "Ports"}}</label>
+        <textarea class="form-control mono{{if eq .Form.Field "ip"}} is-invalid{{end}}" id="f-ip" name="ip" rows="4" autocomplete="off" spellcheck="false" placeholder="tcp:443">{{.Form.IP}}</textarea>
+        <div class="form-text">{{th "One per line: <span class=\"mono\">*</span> for all, <span class=\"mono\">443</span>, <span class=\"mono\">tcp:80-90</span>, <span class=\"mono\">udp:53</span>, <span class=\"mono\">icmp:*</span>. May be empty if there are app capabilities."}}</div>
+      </div>
+      <div class="tab-field">
+        <label class="form-label" for="f-via">{{t "Through these routers"}} <span class="optional">{{t "optional"}}</span></label>
+        <textarea class="form-control mono{{if eq .Form.Field "via"}} is-invalid{{end}}" id="f-via" name="via" rows="4" autocomplete="off" spellcheck="false" placeholder="tag:router">{{.Form.Via}}</textarea>
+        <div class="form-text">{{t "Tags of the subnet routers or exit nodes to use, one per line."}}</div>
+        {{template "suggest" .SuggestVia}}
+      </div>
+    </div>
+    <div class="tab-field">
+      <label class="form-label" for="f-app">{{t "App capabilities"}} <span class="optional">{{t "optional"}}</span></label>
+      <textarea class="form-control mono{{if eq .Form.Field "app"}} is-invalid{{end}}" id="f-app" name="app" rows="4" autocomplete="off" spellcheck="false" placeholder="">{{.Form.App}}</textarea>
+      <div class="form-text">{{th "Rights inside an app that reads them from Tailscale, as JSON: <span class=\"mono\">{\"example.com/cap/files\": [{\"access\": \"rw\"}]}</span>."}}</div>
+    </div>
+    {{template "form-buttons" .}}
+  </form>
+</section>
+{{- end}}
+{{- if not .ParseError}}
+<div class="table-card">
+  <table class="table list rules mb-0">
+    <thead><tr><th scope="col">#</th><th scope="col">{{t "From"}}</th><th scope="col">{{t "To"}}</th><th scope="col">{{t "Ports"}}</th><th scope="col">{{t "App capabilities"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
+    <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 6}}{{else}}
+    {{- range .Rules}}
+    <tr id="rule-{{.Num}}">
+      <td class="rule-num">{{.Num}}</td>
+      <td>{{with .Comment}}<div class="rule-comment">{{.}}</div>{{end}}{{template "entries" .Src}}{{template "also-has" .Other}}</td>
+      <td>{{template "entries" .Dst}}{{with .Via}}<div class="sub">{{t "through"}} {{template "entries" .}}</div>{{end}}</td>
+      <td>{{template "words" .IP}}</td>
+      <td>{{template "words" .Caps}}</td>
+      {{- if $.PolicyTab.CanEdit}}
+      <td class="row-actions">{{template "row-edit" deleteArgs "/policy/grants" $.PolicyTab.Rev (print .Num)}}</td>
+      {{- end}}
+    </tr>
+    {{- else}}
+    <tr><td colspan="6" class="empty">{{t "No grants."}}</td></tr>
+    {{- end}}
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+{{- end}}
+{{- end}}
+{{end}}

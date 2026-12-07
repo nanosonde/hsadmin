@@ -1,0 +1,54 @@
+{{define "content"}}
+{{template "alerts" .}}
+{{- with .PolicyTab}}
+{{template "policy-head" .}}
+{{- if and .CanEdit .Form.Open}}
+<section class="panel tab-form-panel" id="edit" aria-labelledby="h-edit">
+  <h2 id="h-edit">{{if .Form.New}}{{t "New node attributes"}}{{else}}{{t "Change node attributes %d" .Form.Num}}{{end}}</h2>
+  <form method="post" action="/policy/nodeattrs" class="tab-form" hx-disabled-elt="find button">
+    <input type="hidden" name="rev" value="{{.Rev}}">
+    <input type="hidden" name="op" value="save">
+    <input type="hidden" name="rule" value="{{if .Form.New}}new{{else}}{{.Form.Num}}{{end}}">
+    <div class="tab-columns">
+      <div class="tab-field">
+        <label class="form-label" for="f-src">{{t "Machines"}}</label>
+        <textarea class="form-control mono{{if eq .Form.Field "src"}} is-invalid{{end}}" id="f-src" name="src" rows="4" autocomplete="off" spellcheck="false" placeholder="tag:server">{{.Form.Src}}</textarea>
+        <div class="form-text">{{th "One per line: users (<span class=\"mono\">name@</span>), groups, tags, hosts, addresses, or <span class=\"mono\">*</span> for everyone."}}</div>
+        {{template "suggest" .SuggestSrc}}
+      </div>
+      <div class="tab-field">
+        <label class="form-label" for="f-attrs">{{t "Attributes"}}</label>
+        <textarea class="form-control mono{{if eq .Form.Field "attrs"}} is-invalid{{end}}" id="f-attrs" name="attrs" rows="4" autocomplete="off" spellcheck="false" placeholder="randomize-client-port">{{.Form.Attrs}}</textarea>
+        <div class="form-text">{{t "One per line. headscale does not check most names: a typo has no effect and gives no error."}}</div>
+        {{template "suggest" .SuggestAttrs}}
+      </div>
+    </div>
+    {{template "form-buttons" .}}
+  </form>
+</section>
+{{- end}}
+{{- if not .ParseError}}
+<div class="table-card">
+  <table class="table list rules mb-0">
+    <thead><tr><th scope="col">#</th><th scope="col">{{t "Machines"}}</th><th scope="col">{{t "Attributes"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
+    <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 4}}{{else}}
+    {{- range .Rules}}
+    <tr id="rule-{{.Num}}">
+      <td class="rule-num">{{.Num}}</td>
+      <td>{{with .Comment}}<div class="rule-comment">{{.}}</div>{{end}}{{template "entries" .Src}}{{template "also-has" .Other}}</td>
+      <td>{{template "words" .Attrs}}</td>
+      {{- if $.PolicyTab.CanEdit}}
+      <td class="row-actions">{{template "row-edit" deleteArgs "/policy/nodeattrs" $.PolicyTab.Rev (print .Num)}}</td>
+      {{- end}}
+    </tr>
+    {{- else}}
+    <tr><td colspan="4" class="empty">{{t "No node attributes."}}</td></tr>
+    {{- end}}
+    {{- end}}
+    </tbody>
+  </table>
+</div>
+{{- end}}
+{{- end}}
+{{end}}
