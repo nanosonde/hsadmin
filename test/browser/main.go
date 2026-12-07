@@ -261,11 +261,19 @@ func main() {
 	setPolicy := func(text string) {
 		must(chromedp.Run(ctx, chromedp.Evaluate(fmt.Sprintf("%s.setValue(%q)", cmJS, text), nil)), "set editor text")
 	}
-	click := func(sel, what string) { must(chromedp.Run(ctx, chromedp.Click(sel, chromedp.ByQuery)), what) }
-	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/policy/rules"]`, chromedp.ByQuery)), "nav Policy")
+	// click waits until htmx has taken over the link or form around sel
+	// (boosted), so a click on freshly swapped content does not navigate
+	// natively (a full reload, which the __marker checks would catch).
+	click := func(sel, what string) {
+		_ = waitJS(ctx, fmt.Sprintf(`(() => { const e = document.querySelector(%q); if (!e) return false;
+			const t = e.closest('a, form'); if (!t || !t.closest('[hx-boost="true"]')) return true;
+			return !!(t['htmx-internal-data'] || {}).boosted; })()`, sel), 5*time.Second)
+		must(chromedp.Run(ctx, chromedp.Click(sel, chromedp.ByQuery)), what)
+	}
+	click(`.app-nav a[href="/policy/rules"]`, "nav Policy")
 	err = waitJS(ctx, "location.pathname === '/policy/rules' && !!document.querySelector('.policy-tabs')", 10*time.Second)
 	check(err == nil, "Policy opens on the Rules tab")
-	must(chromedp.Run(ctx, chromedp.Click(`.policy-tabs a[href="/policy"]`, chromedp.ByQuery)), "tab Text")
+	click(`.policy-tabs a[href="/policy"]`, "tab Text")
 	err = waitJS(ctx, "location.pathname === '/policy' && !!document.querySelector('.CodeMirror')", 10*time.Second)
 	check(err == nil && eval[int](ctx, "window.__marker || 0") == 43, "text tab opens boosted with CodeMirror")
 	check(strings.Contains(eval[string](ctx, "document.querySelector('main').textContent"), "headscale has no policy yet"), "no policy yet is explained")
