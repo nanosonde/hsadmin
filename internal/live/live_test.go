@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,5 +131,67 @@ func TestPollerDiff(t *testing.T) {
 	p.Poll(ctx)
 	if !pending(ch) || p.Snapshot().Err != nil {
 		t.Error("recovery must notify and clear the error")
+	}
+}
+
+// countingSource counts the requests a poller makes.
+type countingSource struct {
+	fakeSource
+	nodeCalls, keyCalls atomic.Int32
+}
+
+func (c *countingSource) Nodes(ctx context.Context) ([]headscale.Node, error) {
+	c.nodeCalls.Add(1)
+	return c.fakeSource.Nodes(ctx)
+}
+
+func (c *countingSource) APIKeys(ctx context.Context) ([]headscale.APIKey, error) {
+	c.keyCalls.Add(1)
+	return c.fakeSource.APIKeys(ctx)
+}
+
+func TestIdleWithoutSubscribers(t *testing.T) {
+	src := &countingSource{}
+	p := New(20 * time.Millisecond)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go p.Run(ctx)
+	p.SetSource(src)
+	time.Sleep(300 * time.Millisecond)
+	if n := src.nodeCalls.Load(); n < 1 || n > 2 {
+		t.Fatalf("%d polls without subscribers, want only the first", n)
+	}
+
+	_, cancel := p.Subscribe()
+	time.Sleep(300 * time.Millisecond)
+	if n := src.nodeCalls.Load(); n < 5 {
+		t.Fatalf("%d polls with a subscriber", n)
+	}
+	cancel()
+	time.Sleep(50 * time.Millisecond) // a running poll ends
+	before := src.nodeCalls.Load()
+	time.Sleep(200 * time.Millisecond)
+	if n := src.nodeCalls.Load(); n != before {
+		t.Errorf("%d polls after the last subscriber left", n-before)
+	}
+	if n := src.keyCalls.Load(); n != 1 {
+		t.Errorf("API keys fetched %d times, want once", n)
+	}
+
+	// A page opened after the idle time gets the current state at once.
+	p.Fresh(ctx)
+	if n := src.nodeCalls.Load(); n != before+1 {
+		t.Errorf("Fresh made %d polls, want 1", n-before)
+	}
+}
+
+func TestFirstPollWithoutNodesNotifies(t *testing.T) {
+	p := New(time.Second)
+	p.SetSource(&fakeSource{})
+	ch, cancel := p.Subscribe()
+	defer cancel()
+	p.Poll(context.Background())
+	if !pending(ch) {
+		t.Error("the first successful poll must notify, or the page stays locked")
 	}
 }

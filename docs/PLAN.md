@@ -299,7 +299,8 @@ Checked 2026-12-05 against headscale-os's first commit (`7c14ac4`):
 **Done and committed:**
 - `go.mod` (Go 1.27) and `scripts/go.sh` (pinned container, caches in
   `~/.cache/hsadmin-go`, `GO_NETWORK=none` for offline runs);
-- `internal/live`: poller (nodes, API keys, version check once per source),
+- `internal/live`: poller (nodes while a page is open, API keys hourly,
+  version check once per source; idle without SSE subscribers),
   per-node hash without `lastSeen`, change marks for the row flash,
   generation counter, buffered subscriber channels;
 - `internal/server`: routes `/auth`, `/`, `/setup`, `/machines`,

@@ -43,7 +43,15 @@ type Snapshot struct {
 	Err error
 }
 
-// Poller fetches nodes and API keys on an interval.
+// keysEvery is how often the API key list is fetched. It only feeds the
+// expiry warning, which counts in days.
+const keysEvery = time.Hour
+
+// freshWait bounds how long Fresh holds up a page.
+const freshWait = 3 * time.Second
+
+// Poller fetches nodes on an interval while someone is subscribed, and the
+// API keys now and then. Without subscribers it leaves headscale alone.
 type Poller struct {
 	interval time.Duration
 	now      func() time.Time
@@ -58,8 +66,12 @@ type Poller struct {
 	snap   Snapshot
 	hashes map[string][32]byte
 	keyID  string
-	subs   map[chan struct{}]struct{}
-	kick   chan struct{}
+	// polledAt is when the last poll ended, keysAt when the API keys were
+	// last fetched; both are zero for a new source.
+	polledAt time.Time
+	keysAt   time.Time
+	subs     map[chan struct{}]struct{}
+	kick     chan struct{}
 }
 
 // New returns a poller. Call Run to start it.
@@ -80,6 +92,7 @@ func (p *Poller) SetSource(src Source) {
 	p.srcGen++
 	p.hashes = nil
 	p.keyID = ""
+	p.polledAt, p.keysAt = time.Time{}, time.Time{}
 	p.snap = Snapshot{Gen: p.snap.Gen + 1, Configured: src != nil}
 	p.notifyLocked()
 	p.mu.Unlock()
@@ -103,12 +116,17 @@ func (p *Poller) Snapshot() Snapshot {
 
 // Subscribe returns a channel that receives a value after each change. The
 // channel is buffered: a slow subscriber sees one pending notification, not
-// every change. Call cancel when done.
+// every change. Call cancel when done. Subscribing after an idle time polls
+// at once.
 func (p *Poller) Subscribe() (<-chan struct{}, func()) {
 	ch := make(chan struct{}, 1)
 	p.mu.Lock()
 	p.subs[ch] = struct{}{}
+	stale := p.staleLocked(p.interval)
 	p.mu.Unlock()
+	if stale {
+		p.Refresh()
+	}
 	return ch, func() {
 		p.mu.Lock()
 		delete(p.subs, ch)
@@ -116,7 +134,39 @@ func (p *Poller) Subscribe() (<-chan struct{}, func()) {
 	}
 }
 
-// Run polls until ctx ends.
+// staleLocked reports whether the last poll is older than age. p.mu must be
+// held.
+func (p *Poller) staleLocked(age time.Duration) bool {
+	return p.src != nil && p.now().Sub(p.polledAt) > age
+}
+
+// Fresh polls if the poller has been idle, so a page does not start from an
+// old state. It waits a few seconds at most; the poll then goes on and its
+// result reaches the page through Subscribe.
+func (p *Poller) Fresh(ctx context.Context) {
+	age := 2 * p.interval
+	p.mu.Lock()
+	stale := p.staleLocked(age)
+	p.mu.Unlock()
+	if !stale {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.poll(context.WithoutCancel(ctx), age)
+	}()
+	t := time.NewTimer(freshWait)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+	case <-ctx.Done():
+	}
+}
+
+// Run polls until ctx ends: on the interval while there are subscribers, and
+// whenever Refresh asks for it.
 func (p *Poller) Run(ctx context.Context) {
 	t := time.NewTicker(p.interval)
 	defer t.Stop()
@@ -126,6 +176,12 @@ func (p *Poller) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			p.mu.Lock()
+			idle := len(p.subs) == 0
+			p.mu.Unlock()
+			if idle {
+				continue
+			}
 		case <-p.kick:
 			t.Reset(p.interval)
 		}
@@ -135,13 +191,18 @@ func (p *Poller) Run(ctx context.Context) {
 
 // Poll fetches once and updates the snapshot. It is safe to call while Run
 // is polling; concurrent polls run one after the other.
-func (p *Poller) Poll(ctx context.Context) {
+func (p *Poller) Poll(ctx context.Context) { p.poll(ctx, -1) }
+
+// poll is Poll, unless another poll ended within the last age.
+func (p *Poller) poll(ctx context.Context, age time.Duration) {
 	p.pollMu.Lock()
 	defer p.pollMu.Unlock()
 	p.mu.Lock()
-	src, gen, version := p.src, p.srcGen, p.snap.Version
+	src, gen, version, key := p.src, p.srcGen, p.snap.Version, p.snap.APIKey
+	needKeys := p.now().Sub(p.keysAt) >= keysEvery
+	skip := src == nil || (age >= 0 && !p.staleLocked(age))
 	p.mu.Unlock()
-	if src == nil {
+	if skip {
 		return
 	}
 
@@ -161,10 +222,12 @@ func (p *Poller) Poll(ctx context.Context) {
 	if err == nil {
 		nodes, err = src.Nodes(ctx)
 	}
-	var key *headscale.APIKey
-	if err == nil {
-		// The key list only feeds the expiry warning; its failure is not fatal.
+	gotKeys := false
+	if err == nil && needKeys {
+		// The key list only feeds the expiry warning; its failure is not
+		// fatal, the next poll tries again.
 		if keys, kerr := src.APIKeys(ctx); kerr == nil {
+			key, gotKeys = nil, true
 			for i := range keys {
 				if keys[i].Matches(src.APIKey()) {
 					key = &keys[i]
@@ -178,6 +241,10 @@ func (p *Poller) Poll(ctx context.Context) {
 	defer p.mu.Unlock()
 	if gen != p.srcGen {
 		return // the source changed while we were fetching
+	}
+	p.polledAt = p.now()
+	if gotKeys {
+		p.keysAt = p.polledAt
 	}
 	if err != nil {
 		if p.snap.Err == nil || p.snap.Err.Error() != err.Error() {
@@ -195,7 +262,8 @@ func (p *Poller) Poll(ctx context.Context) {
 func (p *Poller) apply(nodes []headscale.Node, key *headscale.APIKey) {
 	now := p.now()
 	first := p.hashes == nil
-	changed := p.snap.Err != nil
+	// The first success counts even without nodes: the page unlocks on it.
+	changed := first || p.snap.Err != nil
 	hashes := make(map[string][32]byte, len(nodes))
 	marks := make(map[string]time.Time, len(nodes))
 	for _, n := range nodes {

@@ -162,7 +162,7 @@ on the command line wins.
 | `-listen` [`HSADMIN_LISTEN`] | `127.0.0.1:47800`; server: `0.0.0.0:47800` | Where the UI listens. Desktop mode allows loopback addresses only. |
 | `-config-dir` [`HSADMIN_CONFIG_DIR`] | your user config directory; server: `/config` | Where `config.json` (server, language, theme, password hash), `instance.json`, `sessions.json` and `policy-history/` live. |
 | `-no-browser` | off | Desktop: print the sign-in link instead of opening a browser. |
-| `-poll` [`HSADMIN_POLL`] | `5s` | How often headscale is asked for changes. |
+| `-poll` [`HSADMIN_POLL`] | `5s` | How often headscale is asked for changes while a page is open. Without an open page it is not asked at all. |
 | `-tls-cert`, `-tls-key` [`HSADMIN_TLS_CERT`, `HSADMIN_TLS_KEY`] | | Server: serve HTTPS with this PEM certificate and key. |
 | `-trusted-proxies` [`HSADMIN_TRUSTED_PROXIES`] | | Server: comma-separated IPs or CIDRs of reverse proxies whose `X-Forwarded-*` headers count. |
 | `-allowed-hosts` [`HSADMIN_ALLOWED_HOSTS`] | any | Server: comma-separated host names the UI may be reached at. |

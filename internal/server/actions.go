@@ -67,7 +67,9 @@ func (s *Server) needClient(w http.ResponseWriter, r *http.Request) *headscale.C
 	c := s.client()
 	if c == nil {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
+		return nil
 	}
+	s.poller.Fresh(r.Context())
 	return c
 }
 

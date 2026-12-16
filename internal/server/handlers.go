@@ -24,6 +24,7 @@ func (s *Server) handleMachines(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return
 	}
+	s.poller.Fresh(r.Context())
 	snap := s.poller.Snapshot()
 	s.renderPage(w, r, http.StatusOK, "machines", pageData{
 		Title:     i18n.M("Machines"),
