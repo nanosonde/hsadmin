@@ -2,3 +2,7 @@
 {{- with .Notice}}<div class="alert alert-success" role="status">{{t .}}</div>{{end}}
 {{- with .Error}}<div class="alert alert-danger" role="alert">{{t .}}</div>{{end}}
 {{- end}}
+
+{{/* action-error replaces the layout's empty placeholder, leaving the page
+     and what was typed there as they are (see keepPage). */}}
+{{define "action-error"}}<div id="action-error" class="alert alert-danger" role="alert" hx-swap-oob="true">{{t .}}</div>{{end}}

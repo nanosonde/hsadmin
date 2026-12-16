@@ -71,7 +71,7 @@ func main() {
 	defer cancel()
 	ctx, cancel := chromedp.NewContext(alloc)
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 4*time.Minute)
+	ctx, cancel = context.WithTimeout(ctx, 6*time.Minute)
 	defer cancel()
 
 	var problems []string
@@ -425,6 +425,52 @@ func main() {
 	click(`.settings-form button[type="submit"]`, "save automatic")
 	err = waitJS(ctx, "document.documentElement.lang === 'en' && document.documentElement.hasAttribute('data-theme-auto') && document.querySelector('h1').textContent === 'Settings'", 10*time.Second)
 	check(err == nil, "automatic language follows the browser (English) and the theme the system: %s", eval[string](ctx, "document.documentElement.getAttribute('data-bs-theme')"))
+
+	// 10b. headscale goes away and comes back: changes are locked and
+	// unlocked without a reload, and typed text survives.
+	headscale := func(what string) {
+		file := "/out/hs-" + what
+		must(os.WriteFile(file, nil, 0o644), what+" headscale")
+		for i := 0; i < 300; i++ {
+			if _, err := os.Stat(file); os.IsNotExist(err) {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		must(fmt.Errorf("no answer"), what+" headscale")
+	}
+	const (
+		bannerJS = "!!document.querySelector('#conn-banner') && !document.querySelector('#conn-banner').hidden"
+		reviewJS = `document.querySelector('.editor-actions button[value="review"]')`
+	)
+	click(`.app-nav a[href="/policy/rules"]`, "nav Policy")
+	must(waitJS(ctx, `!!document.querySelector('.policy-tabs a[href="/policy"]')`, 10*time.Second), "policy tabs")
+	click(`.policy-tabs a[href="/policy"]`, "Text tab")
+	must(waitJS(ctx, "location.pathname === '/policy' && !!document.querySelector('.CodeMirror') && !"+reviewJS+".disabled", 10*time.Second), "policy text")
+	offline := eval[string](ctx, cmJS+".getValue()") + "// typed while headscale went away\n"
+	setPolicy(offline)
+	must(chromedp.Run(ctx, chromedp.Evaluate("window.__marker = 44", nil)), "set marker")
+	headscale("stop")
+	must(chromedp.Run(ctx, chromedp.Evaluate("(function(){var b="+reviewJS+"; b.disabled=false; b.form.requestSubmit(b)})()", nil)), "review without headscale")
+	err = waitJS(ctx, "document.querySelector('#action-error').textContent !== ''", 20*time.Second)
+	check(err == nil && eval[string](ctx, cmJS+".getValue()") == offline, "a failed review shows the error and keeps the text: %q", eval[string](ctx, "document.querySelector('#action-error').textContent"))
+	err = waitJS(ctx, bannerJS+" && "+reviewJS+".disabled && "+cmJS+".getOption('readOnly') === true", 30*time.Second)
+	check(err == nil, "connection lost: banner, buttons and editor locked")
+	_ = chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90))
+	_ = os.WriteFile("/out/locked.png", shot, 0o644)
+	headscale("start")
+	err = waitJS(ctx, "!("+bannerJS+") && !"+reviewJS+".disabled && "+cmJS+".getOption('readOnly') === false && !document.querySelector('[data-conn-locked]')", 40*time.Second)
+	check(err == nil && eval[int](ctx, "window.__marker || 0") == 44 && eval[string](ctx, cmJS+".getValue()") == offline, "connection back: unlocked without a reload, text kept")
+	click(`.editor-actions a[href="/policy"]`, "undo text edits")
+	must(waitJS(ctx, "!!document.querySelector('.CodeMirror') && "+cmJS+".getValue() !== "+fmt.Sprintf("%q", offline), 10*time.Second), "undone")
+
+	headscale("stop")
+	click(`.app-nav a[href="/users"]`, "nav Users without headscale")
+	err = waitJS(ctx, "location.pathname === '/users' && "+bannerJS+" && document.querySelector('.create-user button').disabled && document.querySelector('#new-name').disabled", 40*time.Second)
+	check(err == nil, "page opened without a connection is locked")
+	headscale("start")
+	err = waitJS(ctx, "!!document.querySelector('#user-1') && !document.querySelector('.create-user button').disabled", 40*time.Second)
+	check(err == nil, "it loads its data and unlocks when the connection is back")
 
 	// 11. A second browser profile without the cookie is refused.
 	ctx2, cancel2 := chromedp.NewContext(ctx, chromedp.WithNewBrowserContext())

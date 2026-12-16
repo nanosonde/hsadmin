@@ -21,4 +21,15 @@ HSADMIN_SERVER=http://127.0.0.1:18080 /hsd -mode server -listen 127.0.0.1:47801 
 for _ in $(seq 1 50); do grep -q 'setup-password' /out/hsd-server.log 2>/dev/null && break; sleep 0.1; done
 sed -n 's|^  http://<address>:47801\(/setup-password?t=.*\)$|http://127.0.0.1:47801\1|p' /out/hsd-server.log > /out/setup.url
 echo "stack ready"
-exec sleep infinity
+# The driver stops and starts headscale through these files.
+while sleep 0.1; do
+	if [ -e /out/hs-stop ]; then
+		pkill -f 'config.yaml serve' || true
+		while pgrep -f 'config.yaml serve' >/dev/null; do sleep 0.1; done
+		rm -f /out/hs-stop
+	fi
+	if [ -e /out/hs-start ]; then
+		rm -f /out/hs-start
+		$hs serve >> /out/headscale.log 2>&1 &
+	fi
+done

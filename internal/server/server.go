@@ -340,6 +340,9 @@ type pageData struct {
 	// Notice is a success message, Error a failed action's explanation.
 	Notice string
 	Error  string
+	// Retry is set by renderPage when the page could not be loaded from
+	// headscale: app.js reloads it once the connection is back.
+	Retry bool
 	// PollEvery describes the poll interval, e.g. "5 s".
 	PollEvery string
 }
@@ -354,6 +357,14 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, code int, pa
 		d.SignedOut = true // e.g. an expired setup link: no navigation
 	}
 	d.Status = s.statusView(s.poller.Snapshot(), d.Lang)
+	if d.Live && r.Method == http.MethodGet {
+		// Never with the policy editor on the page: it may hold new text.
+		failed := d.Error != "" && !d.Policy.Loaded
+		if failed {
+			s.poller.Refresh()
+		}
+		d.Retry = failed || (code == http.StatusNotFound && d.Status.Conn != "up")
+	}
 	var buf bytes.Buffer
 	if err := s.pages[d.Lang][page].ExecuteTemplate(&buf, "layout", d); err != nil {
 		s.log.Error("render page", "page", page, "err", err)
@@ -361,6 +372,21 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, code int, pa
 		return
 	}
 	writeHTML(w, code, buf.Bytes())
+}
+
+// keepPage answers a form with msg alone, so that the page stays as it is,
+// with everything typed there. For actions that failed before the page could
+// be built again. It returns false if the browser did not send the form
+// through htmx and needs a whole page.
+func (s *Server) keepPage(w http.ResponseWriter, r *http.Request, msg string) bool {
+	if r.Header.Get("HX-Request") != "true" {
+		return false
+	}
+	s.poller.Refresh() // if the connection is gone, show that now
+	w.Header().Set("HX-Reswap", "none")
+	w.Header().Set("HX-Push-Url", "false")
+	s.renderPartial(w, r, "action-error", msg)
+	return true
 }
 
 func (s *Server) renderPartial(w http.ResponseWriter, r *http.Request, name string, data any) {

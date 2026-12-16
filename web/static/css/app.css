@@ -177,6 +177,7 @@ body {
 .sub-inline { color: var(--bs-secondary-color); font-size: .75rem; font-weight: 400; }
 .optional { color: var(--bs-secondary-color); font-size: .75rem; }
 .alert { margin: 0; }
+#action-error:empty { display: none; }
 
 .panel {
   background: var(--bs-body-bg);
@@ -259,6 +260,7 @@ body {
 .editor-panel .CodeMirror-gutters { background: var(--bs-tertiary-bg); border-right-color: var(--bs-border-color); }
 .editor-panel .CodeMirror.is-invalid { border-color: var(--bs-danger); }
 .editor-panel .CodeMirror-focused { border-color: #86b7fe; box-shadow: 0 0 0 .2rem rgba(13, 110, 253, .2); }
+.editor-panel .CodeMirror.is-locked { opacity: .65; }
 .cm-error-line { background: var(--bs-danger-bg-subtle); }
 .editor-actions, .review-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 .panel-review { border-color: var(--bs-primary-border-subtle); }

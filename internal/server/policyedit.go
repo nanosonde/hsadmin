@@ -984,7 +984,10 @@ func (s *Server) handlePolicyTabAction(w http.ResponseWriter, r *http.Request) {
 	defer s.draftMu.Unlock()
 	st, err := s.loadPolicyState(r, c)
 	if err != nil {
-		s.renderPolicyTab(w, r, policyTabView{Tab: tab, Title: tabTitles[tab], Intro: tabIntros[tab]}, "", explain(l, err))
+		msg := explain(l, err)
+		if !s.keepPage(w, r, msg) {
+			s.renderPolicyTab(w, r, policyTabView{Tab: tab, Title: tabTitles[tab], Intro: tabIntros[tab]}, "", msg)
+		}
 		return
 	}
 	v, d := s.tabView(tab, st, l)

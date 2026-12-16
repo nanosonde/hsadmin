@@ -94,6 +94,62 @@
     document.addEventListener('DOMContentLoaded', function () { initEditors(document); });
   }
 
+  // Without a connection to headscale nothing can be changed: lock the
+  // forms and buttons of live pages, and unlock them when it is back. The
+  // server sends the state with the header status (data-conn), on every
+  // page and over SSE. What was typed stays. Settings are never locked.
+  var lastConn = '';
+  function syncConn() {
+    var mark = document.querySelector('#status [data-conn]');
+    var main = document.querySelector('main[data-live]');
+    if (!mark || !main) return;
+    var conn = mark.getAttribute('data-conn');
+    var back = conn === 'up' && lastConn && lastConn !== 'up';
+    lastConn = conn;
+    if (back && main.hasAttribute('data-retry')) {
+      window.location.reload(); // the page has no data yet
+      return;
+    }
+    var locked = conn !== 'up';
+    var banner = document.getElementById('conn-banner');
+    if (banner) banner.hidden = conn !== 'down';
+    var each = function (sel, fn) { Array.prototype.forEach.call(main.querySelectorAll(sel), fn); };
+    if (locked) {
+      each('form[method="post"] :is(button, input, select, textarea), .suggest button', function (el) {
+        if (el.disabled) return;
+        el.disabled = true;
+        el.setAttribute('data-conn-locked', '');
+      });
+      each('a.btn:not(.disabled)', function (el) {
+        el.classList.add('disabled');
+        el.setAttribute('aria-disabled', 'true');
+        el.setAttribute('tabindex', '-1');
+        el.setAttribute('data-conn-locked', '');
+      });
+    } else {
+      each('[data-conn-locked]', function (el) {
+        el.removeAttribute('data-conn-locked');
+        if (el.tagName === 'A') {
+          el.classList.remove('disabled');
+          el.removeAttribute('aria-disabled');
+          el.removeAttribute('tabindex');
+        } else {
+          el.disabled = false;
+        }
+      });
+    }
+    each('.CodeMirror', function (w) {
+      if (!w.CodeMirror) return;
+      w.CodeMirror.setOption('readOnly', locked);
+      w.classList.toggle('is-locked', locked);
+    });
+  }
+  if (window.htmx) {
+    htmx.onLoad(syncConn); // after initEditors; also runs for SSE swaps
+    // htmx enables a form's buttons again when its request ends.
+    document.addEventListener('htmx:afterRequest', function () { setTimeout(syncConn, 0); });
+  }
+
   // Leaving the text editor with unsaved edits asks first: for links and
   // boosted navigation (htmx), and for closing or reloading the tab. Sending
   // the form itself is not leaving.

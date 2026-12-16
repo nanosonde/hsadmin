@@ -19,6 +19,9 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 - hsadmin asks headscale for changes only while a page is open in a browser,
   and for the API key list once an hour instead of on every poll. An idle
   container no longer fills headscale's log with GET requests.
+- Without a connection to headscale, forms and buttons are locked and a
+  banner says so; they unlock by themselves when the connection is back.
+  Settings stay usable.
 
 ### Added
 
@@ -129,6 +132,8 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 
 ### Fixed
 
+- Policy text and tab forms are no longer lost when headscale cannot be
+  reached while checking, reviewing or saving them.
 - The text editor's **Discard changes** link no longer makes htmx log an
   error in the browser console.
 - Tagged machines no longer show headscale's pseudo user `tagged-devices`

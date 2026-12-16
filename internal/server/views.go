@@ -21,6 +21,9 @@ const (
 // statusView is the header's connection status.
 type statusView struct {
 	Configured bool
+	// Conn is "up", "down", or "wait" before the first answer. app.js locks
+	// the page's actions unless it is "up".
+	Conn       string
 	Server     string
 	Version    string
 	Err        string
@@ -32,8 +35,13 @@ func (s *Server) statusView(snap live.Snapshot, l i18n.Lang) statusView {
 	if u := s.configuredServer(); u != nil {
 		v.Server = u.Host
 	}
-	if snap.Err != nil {
-		v.Err = l.Err(snap.Err)
+	switch {
+	case snap.Err != nil:
+		v.Conn, v.Err = "down", l.Err(snap.Err)
+	case snap.FetchedAt.IsZero():
+		v.Conn = "wait"
+	default:
+		v.Conn = "up"
 	}
 	if k := snap.APIKey; k != nil && k.Expiration != nil && !k.Expiration.IsZero() {
 		left := k.Expiration.Sub(s.now())

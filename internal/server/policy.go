@@ -331,8 +331,11 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, exists, err := s.serverPolicy(r, c)
 	if err != nil {
-		v.Reviewed = ""
-		s.renderPolicy(w, r, v, "", explain(l, err))
+		msg := explain(l, err)
+		if !s.keepPage(w, r, msg) {
+			v.Reviewed = ""
+			s.renderPolicy(w, r, v, "", msg)
+		}
 		return
 	}
 	v.describe(cur, exists, l)

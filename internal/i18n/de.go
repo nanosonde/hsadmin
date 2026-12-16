@@ -112,6 +112,7 @@ var de = map[string]string{
 	"Open hsadmin from its program icon: it signs this browser in with a one-time link.":           "Öffne hsadmin über das Programmsymbol: Es meldet diesen Browser mit einem Einmal-Link an.",
 
 	// header status
+	"No connection to headscale. Changes are locked until it is back; what you typed stays here.": "Keine Verbindung zu headscale. Änderungen sind gesperrt, bis sie wieder da ist; deine Eingaben bleiben hier stehen.",
 	"Not connected":      "Nicht verbunden",
 	"API key expired":    "API-Schlüssel abgelaufen",
 	"API key expires %s": "API-Schlüssel läuft %s ab",
