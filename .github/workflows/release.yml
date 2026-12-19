@@ -15,6 +15,10 @@ on:
         description: Publish a GitHub Release with the binaries and push the container image to ghcr.io
         type: boolean
         default: true
+      prerelease:
+        description: Mark the GitHub Release as a pre-release (not "Latest")
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -106,6 +110,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           . <(grep -E '^(GO_VERSION|HEADSCALE_SERIES)=[A-Za-z0-9._-]+$' dist/build-info.env)
           cat > notes.md <<EOF
@@ -134,7 +139,9 @@ jobs:
           EOF
           # changes since the previous release (conventional-commit subjects)
           scripts/release-notes.sh dist/build-info.env "$GITHUB_SHA" >> notes.md
-          gh release create "$TAG" dist/* \
+          pre=()
+          [ "$PRERELEASE" = true ] && pre=(--prerelease)
+          gh release create "$TAG" dist/* "${pre[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "hsadmin $VERSION (headscale ${HEADSCALE_SERIES}.x)" \

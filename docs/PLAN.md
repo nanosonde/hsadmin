@@ -343,8 +343,11 @@ chromedp v0.11.2 (v0.24 changed the API); its stderr warnings about unknown
 must be SHA-1 (the default).
 
 **Release process** (same as headscale-os): manual workflow `release.yml`
-(inputs `headscale_version`, `browser_check`, `publish_release`); tag
-`hsadmin-<YYYYMMDD>-<sha7>` created by `gh release create --target`;
+(inputs `headscale_version`, `browser_check`, `publish_release`,
+`prerelease`); tag `hsadmin-<YYYYMMDD>-<sha7>` created by `gh release
+create --target`. Releases are pre-releases by default: the user wants no
+semver release yet (old releases were deleted on 2026-12-19 for a fresh
+start);
 notes = component table + `scripts/release-notes.sh` (commits since the
 previous `hsadmin-*` tag, grouped feat/fix/other, plus headscale
 series and Go version changes read from the previous release's
