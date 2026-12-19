@@ -7,8 +7,10 @@
 #   (see scripts/fetch-headscale.sh).
 set -eu
 
-IMAGE="golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280"
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# The Go image pinned in the Dockerfile (Dependabot keeps it current).
+IMAGE=$(sed -n 's/^FROM .*\(golang:[^ ]*\) AS build$/\1/p' "$REPO_ROOT/Dockerfile")
+[ -n "$IMAGE" ] || { echo "$0: no golang image in Dockerfile" >&2; exit 1; }
 CACHE="${HSADMIN_GO_CACHE:-$HOME/.cache/hsadmin-go}"
 BIN="${1:-${HEADSCALE_BIN:-$REPO_ROOT/.cache/headscale/headscale}}"
 

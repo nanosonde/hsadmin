@@ -10,11 +10,13 @@
 #   Screenshots and logs are written to .cache/browser-check/<time>/.
 set -eu
 
-GO_IMAGE="golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280"
 ALPINE_IMAGE="alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
 CHROME_IMAGE="chromedp/headless-shell@sha256:61b560cea3966a0a935563cc1c4a17b92541bde7b75901301aef75576644d496"
 
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# The Go image pinned in the Dockerfile (Dependabot keeps it current).
+GO_IMAGE=$(sed -n 's/^FROM .*\(golang:[^ ]*\) AS build$/\1/p' "$REPO_ROOT/Dockerfile")
+[ -n "$GO_IMAGE" ] || { echo "$0: no golang image in Dockerfile" >&2; exit 1; }
 CACHE="${HSADMIN_GO_CACHE:-$HOME/.cache/hsadmin-go}"
 HSD="${1:-$(ls -t "$REPO_ROOT"/dist/hsadmin_*_linux_amd64 2>/dev/null | head -1)}"
 HS="${2:-${HEADSCALE_BIN:-$REPO_ROOT/.cache/headscale/headscale}}"

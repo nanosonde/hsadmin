@@ -20,8 +20,9 @@ facts, and the phase-1 status and next steps.
   through `scripts/vendor.sh` and verified by `web/static/vendor/SHA256SUMS`.
 - Templates use CSS classes only, no inline `style` or `<script>`, because the
   CSP forbids them.
-- Go isn't installed locally. Run Go through Docker, pinned to
-  `golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280`.
+- Go isn't installed locally. Run Go through Docker (`scripts/go.sh`), with
+  the golang image pinned in the Dockerfile's build stage; the scripts read
+  it from there, and Dependabot updates it.
 - Container changes: check them with `scripts/container-check.sh` (builds
   the image, runs it offline next to headscale).
 - When starting long-running jobs (builds, integration tests), write their

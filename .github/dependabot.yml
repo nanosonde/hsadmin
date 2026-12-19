@@ -1,0 +1,41 @@
+# Weekly version updates for Go modules, GitHub Actions and the Dockerfile's
+# base images, against main. Security updates run on their own, as soon as an
+# advisory appears (enabled in the repository settings).
+#
+# Not covered, update by hand: the frontend libraries (scripts/vendor.sh),
+# the alpine/chromedp pins in scripts/*-check.sh and the buildkit pin in
+# release.yml.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      go-modules:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: chore
+      include: scope
