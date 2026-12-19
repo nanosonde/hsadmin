@@ -41,11 +41,6 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 - A release can no longer be published against a headscale pre-release;
   the workflow still runs its tests with one.
 
-- The project is renamed from hsadmin-desk to **hsadmin** and lives at
-  github.com/nanosonde/hsadmin, because it now runs in a NAS container as
-  well as on the desktop. The binary, the environment variables
-  (`HSADMIN_*`), the config directory and the keyring entry use the new
-  name. Settings from hsadmin-desk are not taken over: run setup again.
 - hsadmin asks headscale for changes only while a page is open in a browser,
   and for the API key list once an hour instead of on every poll. An idle
   container no longer fills headscale's log with GET requests.
