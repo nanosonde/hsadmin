@@ -2,8 +2,7 @@
 
 A single-binary admin UI for headscale (Go + htmx + Bootstrap), for the
 desktop (Windows, macOS, Linux) and as a container on a NAS (Unraid) in
-server mode. Formerly hsadmin-desk; the repo github.com/nanosonde/hsadmin
-uses SHA-1 objects.
+server mode. The repo github.com/nanosonde/hsadmin uses SHA-1 objects.
 
 **Read [docs/PLAN.md](docs/PLAN.md) first.** It holds the goal, the
 decisions with their reasons, the security model, measured headscale API

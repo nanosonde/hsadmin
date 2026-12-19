@@ -1,8 +1,8 @@
 # hsadmin: plan and decisions
 
 Status: phase 1 started 2026-12-04; phase 2 done the same day; phases 3a,
-3b and 4 done 2026-12-05; renamed from hsadmin-desk to hsadmin and server
-mode for NAS containers (phase 6) 2026-12-07. This file records what was decided and why,
+3b and 4 done 2026-12-05; server mode for NAS containers (phase 6)
+2026-12-07. This file records what was decided and why,
 so work can continue without the original conversation.
 
 ## Goal
@@ -18,12 +18,6 @@ from one binary:
 
 It makes **ACL editing easy through the API**, shows **live status**, and
 needs **no Node.js** (not even at build time).
-
-The project was called **hsadmin-desk** until 2026-12-07 (repo
-nanosonde/hsadmin-desk, deleted on GitHub the same day; its history is
-only in the local clone /home/user/hsadmin-desk). The scope change to NAS containers
-renamed it; the new repo github.com/nanosonde/hsadmin started fresh with one
-squashed commit. Old settings are deliberately not migrated.
 
 It talks to a headscale server, usually the companion project
 [headscale-os](https://github.com/nanosonde/headscale-os) (formerly called
@@ -343,9 +337,8 @@ and no CSP violations (the check proves it detects one). The driver pins
 chromedp v0.11.2 (v0.24 changed the API); its stderr warnings about unknown
 `IPAddressSpace` values come from the newer Chrome and are harmless.
 
-**Repository (historical):** the old repo github.com/nanosonde/hsadmin-desk
-(deleted 2026-12-07) used the SHA-256 object format. **The new repo github.com/nanosonde/hsadmin
-uses SHA-1**; local clones must be SHA-1 (the default).
+**Repository:** github.com/nanosonde/hsadmin **uses SHA-1**; local clones
+must be SHA-1 (the default).
 
 **Release process** (same as headscale-os): manual workflow `release.yml`
 (inputs `headscale_version`, `browser_check`, `publish_release`); tag
@@ -514,7 +507,7 @@ series and Go version changes read from the previous release's
 ## Phase 4: status (2026-12-05, sixth session)
 
 The release workflow already existed (phase 1); the first release with
-phase 3b is `hsadmin-desk-20261205-138b2fc` (in the old, deleted repo), built from the branch
+phase 3b was built on 2026-12-05 from the branch
 `feat/phase-3a-policy-editor` with `gh workflow run release.yml --ref …`.
 
 **Done:**
