@@ -159,9 +159,11 @@ Decided with the user on 2026-12-07 (password, key from env, optional TLS):
 9. Image: `FROM scratch`, the binary, the CA bundle of the pinned Go
    alpine image, embedded tzdata (`-tags timetzdata`; set `TZ`), user
    99:100 (Unraid's nobody:users), `/config` owned by it, `HEALTHCHECK
-   /hsadmin healthcheck` (GETs `/__hsa/ping` on 127.0.0.1; with TLS it skips
-   certificate verification, since the certificate names the NAS and the
-   ping carries nothing secret).
+   /hsadmin healthcheck` (GETs `/__hsa/ping` on 127.0.0.1; with TLS it
+   verifies the server against the configured certificate file, whose
+   certificates are the only trust anchors, and expects the leaf's first
+   name, since the certificate names the NAS, not 127.0.0.1. An expired
+   certificate makes the container unhealthy).
 
 ## headscale API facts (measured against the official v0.29.8 binary)
 

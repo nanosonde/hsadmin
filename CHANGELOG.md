@@ -9,6 +9,13 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 
 ## [Unreleased]
 
+### Security
+
+- With TLS, `hsadmin healthcheck` no longer skips certificate verification:
+  it checks the server against the certificate file hsadmin serves
+  (`HSADMIN_TLS_CERT`). An expired certificate now makes the container
+  unhealthy.
+
 ### Changed
 
 - hsadmin asks headscale for changes only while a page is open in a browser,

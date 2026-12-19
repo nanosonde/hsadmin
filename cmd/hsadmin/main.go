@@ -13,6 +13,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -373,9 +375,11 @@ func healthcheck(args []string) error {
 	client := &http.Client{Timeout: 3 * time.Second}
 	if o.tlsCert != "" {
 		scheme = "https"
-		// The certificate names the NAS, not 127.0.0.1; this request only
-		// checks that the process answers and sends nothing secret.
-		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}} //nolint:gosec
+		tc, err := healthcheckTLS(o.tlsCert)
+		if err != nil {
+			return err
+		}
+		client.Transport = &http.Transport{TLSClientConfig: tc}
 	}
 	resp, err := client.Get(scheme + "://127.0.0.1:" + portOf(o.listen) + "/__hsa/ping")
 	if err != nil {
@@ -387,6 +391,54 @@ func healthcheck(args []string) error {
 		return fmt.Errorf("unexpected answer: %s", resp.Status)
 	}
 	return nil
+}
+
+// healthcheckTLS verifies the server against the certificate file it was
+// started with rather than the system roots: the certificate names the NAS,
+// not 127.0.0.1, and may be self-signed. Every certificate in the file is a
+// trust anchor, and the leaf's first name is the expected server name.
+func healthcheckTLS(certFile string) (*tls.Config, error) {
+	data, err := os.ReadFile(certFile)
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	var leaf *x509.Certificate
+	for {
+		var b *pem.Block
+		b, data = pem.Decode(data)
+		if b == nil {
+			break
+		}
+		if b.Type != "CERTIFICATE" {
+			continue
+		}
+		c, err := x509.ParseCertificate(b.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", certFile, err)
+		}
+		if leaf == nil {
+			leaf = c
+		}
+		pool.AddCert(c)
+	}
+	if leaf == nil {
+		return nil, fmt.Errorf("%s: no certificate", certFile)
+	}
+	var name string
+	switch {
+	case len(leaf.DNSNames) > 0:
+		// A wildcard name stands for any single label.
+		name = leaf.DNSNames[0]
+		if rest, ok := strings.CutPrefix(name, "*."); ok {
+			name = "healthcheck." + rest
+		}
+	case len(leaf.IPAddresses) > 0:
+		name = leaf.IPAddresses[0].String()
+	default:
+		return nil, fmt.Errorf("%s: the certificate names no host", certFile)
+	}
+	return &tls.Config{RootCAs: pool, ServerName: name, MinVersion: tls.VersionTLS12}, nil
 }
 
 // resetPassword removes the sign-in password and all sessions.
