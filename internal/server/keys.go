@@ -68,33 +68,39 @@ func (s *Server) keysView(keys []headscale.PreAuthKey, users []headscale.User, s
 	now := s.now()
 	v := keysView{Users: users, ShowAll: showAll}
 	sort.SliceStable(keys, func(i, j int) bool {
-		a, b := keys[i].CreatedAt, keys[j].CreatedAt
+		a, b := keys[i].Created, keys[j].Created
 		return a != nil && (b == nil || a.After(*b))
 	})
 	for _, k := range keys {
 		row := keyRow{
-			ID: k.ID, Prefix: k.Key, Tags: k.ACLTags,
+			ID: k.ID, Prefix: "hskey-auth-" + k.Prefix + "-…", Tags: k.Owner.Tags,
 			Reusable: k.Reusable, Ephemeral: k.Ephemeral,
 		}
-		if k.User != nil {
-			row.User = k.User.Name
+		if k.Owner.User != nil {
+			row.User = k.Owner.User.Name
 		}
-		if k.CreatedAt != nil {
-			row.Created = l.DateTime(*k.CreatedAt)
+		if k.Created != nil {
+			row.Created = l.DateTime(*k.Created)
 		}
-		exp := k.ExpiresAt()
-		switch {
-		case exp != nil && !exp.After(now):
-			row.State, row.StateClass = i18n.M("expired"), "text-body-secondary"
-			row.Expires = l.DateTime(*exp)
-		case k.Used && !k.Reusable:
-			row.State, row.StateClass = i18n.M("used"), "text-body-secondary"
-		default:
+		exp := k.Expiry
+		switch k.State {
+		case headscale.KeyValid:
 			row.Active = true
 			row.State, row.StateClass = i18n.M("active"), "text-success"
 			if k.Used {
 				row.State = i18n.M("active, used")
 			}
+		case headscale.KeyExpired:
+			row.State, row.StateClass = i18n.M("expired"), "text-body-secondary"
+		case headscale.KeyUsed:
+			row.State, row.StateClass = i18n.M("used"), "text-body-secondary"
+		case headscale.KeyRevoked:
+			row.State, row.StateClass = i18n.M("revoked"), "text-body-secondary"
+		default:
+			row.State, row.StateClass = k.State, "text-body-secondary"
+		}
+		if exp != nil && !exp.After(now) {
+			row.Expires = l.DateTime(*exp)
 		}
 		if row.Expires == "" {
 			if exp == nil {
@@ -171,20 +177,13 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	switch op := r.PostFormValue("op"); op {
-	case "expire", "delete":
-		id := r.PostFormValue("id")
-		var err error
-		if op == "expire" {
-			err = c.ExpirePreAuthKey(ctx, id)
-		} else {
-			err = c.DeletePreAuthKey(ctx, id)
-		}
-		if err != nil {
+	case "revoke":
+		if err := c.RevokePreAuthKey(ctx, r.PostFormValue("id")); err != nil {
 			v, _ := s.loadKeys(r, c, false)
 			s.renderKeys(w, r, v, "", explain(l, err))
 			return
 		}
-		redirectDone(w, r, "/keys", "key-"+op+"d")
+		redirectDone(w, r, "/keys", "key-revoked")
 		return
 	case "create":
 	default:
@@ -221,6 +220,10 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 		fail(i18n.M("A key without a user needs at least one tag: devices that join with it belong to their tags."))
 		return
 	}
+	if v.UserID != "" && len(tags) > 0 {
+		fail(i18n.M("A key is for a user or for tags, not both: choose no user to make a key for tagged devices."))
+		return
+	}
 	for _, kl := range keyLifetimes {
 		if kl.Value == lifetime {
 			req.Expiration = s.now().Add(kl.D)
@@ -250,7 +253,7 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 	if k.Ephemeral {
 		summary += ", " + l.T("ephemeral")
 	}
-	if exp := k.ExpiresAt(); exp != nil {
+	if exp := k.Expiry; exp != nil {
 		summary += ", " + l.T("valid until %s", l.DateTime(*exp))
 	}
 	server := ""

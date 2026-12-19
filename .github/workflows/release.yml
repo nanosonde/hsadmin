@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       headscale_version:
-        description: headscale release the integration and browser tests run against (must be in the supported series)
+        description: headscale release the integration and browser tests run against (must be in the supported series; a pre-release only without publishing)
         type: string
-        default: 0.29.8
+        default: 0.30.0-alpha.1
       browser_check:
         description: Drive the built program with headless Chrome before publishing
         type: boolean
@@ -36,6 +36,7 @@ jobs:
       packages: write   # only needed to push the container image
     env:
       HS_VERSION: ${{ inputs.headscale_version }}
+      PUBLISH: ${{ inputs.publish_release }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,7 +48,15 @@ jobs:
         id: version
         run: |
           case "$HS_VERSION" in
-            *[!0-9.]*|"") echo "invalid headscale_version: $HS_VERSION" >&2; exit 1 ;;
+            *[!0-9A-Za-z.-]*|"") echo "invalid headscale_version: $HS_VERSION" >&2; exit 1 ;;
+          esac
+          # hsadmin is published only against a stable headscale release.
+          case "$HS_VERSION" in
+            *-*)
+              if [ "$PUBLISH" = true ]; then
+                echo "headscale $HS_VERSION is a pre-release: run with publish_release unticked" >&2
+                exit 1
+              fi ;;
           esac
           version="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
           echo "version=$version" >> "$GITHUB_OUTPUT"

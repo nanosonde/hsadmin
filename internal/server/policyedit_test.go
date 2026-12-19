@@ -84,7 +84,7 @@ func TestPolicyTabsEditReviewSave(t *testing.T) {
 	// headscale's check refuses (the fake knows no group:x): nothing changes.
 	before := e.draftText()
 	w = e.post(c, "/policy/rules", url.Values{"op": {"save"}, "rev": {r}, "rule": {"new"}, "src": {"group:x"}, "dst": {"*:22"}})
-	checkPage(t, "headscale refuses", w, http.StatusOK, "headscale does not accept this policy: group not defined", "group:x</textarea>")
+	checkPage(t, "headscale refuses", w, http.StatusOK, "headscale does not accept this policy: line 1, column 36: unknown group", "group:x</textarea>")
 	if e.draftText() != before {
 		t.Fatal("refused change reached the draft")
 	}

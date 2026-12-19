@@ -18,6 +18,34 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 
 ### Changed
 
+- **headscale 0.30 (branch `headscale-0.30`, not released yet).** hsadmin
+  now supports headscale **0.30.x instead of 0.29.x** and talks to its own
+  API, `/api/headscale/v0`, instead of the deprecated `/api/v1` (removed in
+  headscale 0.33). It is tested against the pre-release 0.30.0-alpha.1. With
+  headscale 0.29, keep using the current hsadmin release.
+- Saving the policy sends headscale the version it was based on
+  (`If-Match`): a change made by someone else while you save is no longer
+  overwritten; the review is shown again against their version.
+- Pre-auth keys are **revoked** instead of expired or deleted, as headscale
+  0.30 does it: a revoked key stops working at once and stays in the list
+  (under "show expired, used or revoked keys") until headscale removes it.
+  A key is for a user or for tags, not both.
+- Error messages come from headscale's problem codes, so they are more
+  precise (for example which field headscale refused, and every line of a
+  refused policy).
+- The commands shown for API keys follow headscale 0.30's CLI
+  (`headscale api keys create --expiry 90d`, `headscale api keys delete`,
+  `headscale policy set <file>`).
+- The API key's expiry warning reads the key in use directly from headscale
+  (`GET /me`) instead of matching its prefix in the key list.
+- A release can no longer be published against a headscale pre-release;
+  the workflow still runs its tests with one.
+
+- The project is renamed from hsadmin-desk to **hsadmin** and lives at
+  github.com/nanosonde/hsadmin, because it now runs in a NAS container as
+  well as on the desktop. The binary, the environment variables
+  (`HSADMIN_*`), the config directory and the keyring entry use the new
+  name. Settings from hsadmin-desk are not taken over: run setup again.
 - hsadmin asks headscale for changes only while a page is open in a browser,
   and for the API key list once an hour instead of on every poll. An idle
   container no longer fills headscale's log with GET requests.

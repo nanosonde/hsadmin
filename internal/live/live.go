@@ -17,9 +17,9 @@ import (
 // Source is what the poller reads. *headscale.Client implements it.
 type Source interface {
 	Nodes(ctx context.Context) ([]headscale.Node, error)
-	APIKeys(ctx context.Context) ([]headscale.APIKey, error)
+	// CurrentAPIKey describes the key the source authenticates with.
+	CurrentAPIKey(ctx context.Context) (headscale.APIKey, error)
 	Version(ctx context.Context) (headscale.Version, error)
-	APIKey() string
 }
 
 // Snapshot is the state after the latest poll. Treat it as read-only.
@@ -226,14 +226,8 @@ func (p *Poller) poll(ctx context.Context, age time.Duration) {
 	if err == nil && needKeys {
 		// The key list only feeds the expiry warning; its failure is not
 		// fatal, the next poll tries again.
-		if keys, kerr := src.APIKeys(ctx); kerr == nil {
-			key, gotKeys = nil, true
-			for i := range keys {
-				if keys[i].Matches(src.APIKey()) {
-					key = &keys[i]
-					break
-				}
-			}
+		if k, kerr := src.CurrentAPIKey(ctx); kerr == nil {
+			key, gotKeys = &k, true
 		}
 	}
 
@@ -286,7 +280,7 @@ func (p *Poller) apply(nodes []headscale.Node, key *headscale.APIKey) {
 	}
 	keyID := ""
 	if key != nil {
-		keyID = key.ID + "|" + timeString(key.Expiration)
+		keyID = key.ID + "|" + timeString(key.Expiry)
 	}
 	if keyID != p.keyID {
 		changed = true

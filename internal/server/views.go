@@ -43,8 +43,8 @@ func (s *Server) statusView(snap live.Snapshot, l i18n.Lang) statusView {
 	default:
 		v.Conn = "up"
 	}
-	if k := snap.APIKey; k != nil && k.Expiration != nil && !k.Expiration.IsZero() {
-		left := k.Expiration.Sub(s.now())
+	if k := snap.APIKey; k != nil && k.Expiry != nil && !k.Expiry.IsZero() {
+		left := k.Expiry.Sub(s.now())
 		switch {
 		case left <= 0:
 			v.KeyWarning = l.T("API key expired")
@@ -86,11 +86,11 @@ func (f filter) match(n headscale.Node, now time.Time) bool {
 			return false
 		}
 	case "online":
-		if !n.Online {
+		if !n.ConnectedToControl {
 			return false
 		}
 	case "offline":
-		if n.Online {
+		if n.ConnectedToControl {
 			return false
 		}
 	}
@@ -98,9 +98,10 @@ func (f filter) match(n headscale.Node, now time.Time) bool {
 		return true
 	}
 	q := strings.ToLower(f.Q)
-	fields := []string{n.GivenName, n.Name, n.User.Name, n.User.DisplayName, n.User.Email}
-	fields = append(fields, n.IPAddresses...)
-	fields = append(fields, n.Tags...)
+	u := n.User()
+	fields := []string{n.Name, n.Hostname, u.Name, u.DisplayName, u.Email}
+	fields = append(fields, n.Addresses...)
+	fields = append(fields, n.Tags()...)
 	for _, s := range fields {
 		if strings.Contains(strings.ToLower(s), q) {
 			return true
@@ -146,7 +147,7 @@ func (s *Server) machinesView(snap live.Snapshot, f filter, l i18n.Lang) machine
 	now := s.now()
 	v := machinesView{Filter: f, Configured: snap.Configured, Total: len(snap.Nodes)}
 	for _, n := range snap.Nodes {
-		if n.Online {
+		if n.ConnectedToControl {
 			v.Online++
 		}
 		if expiringSoon(n, now) {
@@ -158,13 +159,13 @@ func (s *Server) machinesView(snap live.Snapshot, f filter, l i18n.Lang) machine
 		row := machineRow{
 			ID:       n.ID,
 			Name:     n.DisplayName(),
-			HostName: n.Name,
+			HostName: n.Hostname,
 			User:     ownerName(n),
-			Tags:     n.Tags,
-			Online:   n.Online,
+			Tags:     n.Tags(),
+			Online:   n.ConnectedToControl,
 			Routes:   routes(n, l),
 		}
-		for _, ip := range n.IPAddresses {
+		for _, ip := range n.Addresses {
 			if strings.Contains(ip, ":") {
 				row.IPv6 = ip
 			} else {
@@ -172,7 +173,7 @@ func (s *Server) machinesView(snap live.Snapshot, f filter, l i18n.Lang) machine
 			}
 		}
 		switch {
-		case n.Online:
+		case n.ConnectedToControl:
 			row.Status = l.T("Online")
 		case n.LastSeen == nil || n.LastSeen.IsZero():
 			row.Status = l.T("Never seen")
@@ -201,21 +202,15 @@ func (s *Server) machinesView(snap live.Snapshot, f filter, l i18n.Lang) machine
 }
 
 // ownerName is the user a machine belongs to, "" for tagged machines.
-// headscale 0.29 lists those with a pseudo user "tagged-devices".
-func ownerName(n headscale.Node) string {
-	if len(n.Tags) > 0 {
-		return ""
-	}
-	return n.User.Name
-}
+func ownerName(n headscale.Node) string { return n.User().Name }
 
 // routes lists the routes a node announces, marking which are approved. The
 // two default routes together are shown as one "exit node" entry.
 func routes(n headscale.Node, l i18n.Lang) []routeView {
 	var out []routeView
 	exit := false
-	for _, r := range n.AvailableRoutes {
-		ok := slices.Contains(n.ApprovedRoutes, r)
+	for _, r := range n.AdvertisedRoutes {
+		ok := slices.Contains(n.EnabledRoutes, r)
 		if r == "0.0.0.0/0" || r == "::/0" {
 			if !exit {
 				exit = true

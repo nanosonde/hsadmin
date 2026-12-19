@@ -2,53 +2,67 @@ package headscale
 
 import (
 	"context"
-	"errors"
 	"net/http"
-	"strings"
+	"net/url"
 	"time"
 
 	"github.com/nanosonde/hsadmin/internal/i18n"
 )
 
-// Policy endpoints of the v1 API, as measured against headscale 0.29.8:
+// Policy endpoints of the v0 API, as measured against headscale
+// 0.30.0-alpha.1:
 //
-//   - GET /policy answers 500 "acl policy not found" in database mode while
-//     no policy has been set; in file mode it answers 200 with the file and
-//     "updatedAt": null.
-//   - POST /policy/check answers 200 {} or 400 with headscale's parser
-//     message. It does not check that users exist.
+//   - GET /policy answers 200 with "policy": "" while none is stored, "mode"
+//     database or file, and an ETag.
+//   - PUT /policy?dryRun=true checks a text without storing it: 200, or 422
+//     policy_invalid with each problem's line and column. It does not check
+//     that users exist. An empty text is refused (use "{}").
 //   - PUT /policy stores the text as sent (comments included) and sets a new
-//     updatedAt on every call, even for the same text. In file mode it
-//     answers 500 "update is disabled for modes other than 'database'".
-//   - Requests over 4 MiB are refused (gRPC limit).
+//     updated time and ETag on every call, even for the same text. With
+//     If-Match it refuses (412 precondition_failed) when the policy changed
+//     since that ETag was read. In file mode: policy_read_only.
 
 // ErrNoPolicy means headscale has no policy yet (database mode).
 var ErrNoPolicy = i18n.Errorf("headscale has no policy yet")
 
-// MaxPolicySize is the largest policy hsadmin sends. headscale's own
-// limit is 4 MiB for the whole request.
+// ErrPolicyChanged means the policy changed on the server since it was read.
+var ErrPolicyChanged = i18n.Errorf("the policy changed on the server since it was read")
+
+// MaxPolicySize is the largest policy hsadmin sends.
 const MaxPolicySize = 1 << 20
 
 // Policy is the ACL policy as headscale stores it.
 type Policy struct {
 	Text string `json:"policy"`
-	// UpdatedAt is nil when headscale reads the policy from a file.
-	UpdatedAt *time.Time `json:"updatedAt"`
+	// UpdatedAt is nil when headscale reads the policy from a file, or
+	// stores none.
+	UpdatedAt *time.Time `json:"updated"`
+	// Mode is database or file.
+	Mode string `json:"mode"`
+	// Path is the policy file in file mode.
+	Path string `json:"path"`
+	// ETag identifies this version for SetPolicy.
+	ETag string `json:"-"`
 }
 
 // FileMode reports whether headscale reads the policy from a file (and so
 // refuses changes through the API).
-func (p Policy) FileMode() bool { return p.UpdatedAt == nil }
+func (p Policy) FileMode() bool { return p.Mode == "file" }
 
-// Policy returns the current policy, or ErrNoPolicy.
+// Policy returns the current policy. With none stored it returns
+// ErrNoPolicy together with the (empty) policy, whose ETag still guards
+// the first SetPolicy.
 func (c *Client) Policy(ctx context.Context) (Policy, error) {
 	var out Policy
-	err := c.call(ctx, http.MethodGet, []string{"policy"}, nil, nil, &out)
-	var se *StatusError
-	if errors.As(err, &se) && strings.Contains(se.Message, "acl policy not found") {
-		return Policy{}, ErrNoPolicy
+	h, err := c.callHeader(ctx, http.MethodGet, []string{"policy"}, nil, nil, nil, &out)
+	if err != nil {
+		return Policy{}, err
 	}
-	return out, err
+	out.ETag = h.Get("ETag")
+	if out.Text == "" && !out.FileMode() {
+		return out, ErrNoPolicy
+	}
+	return out, nil
 }
 
 type policyRequest struct {
@@ -56,14 +70,26 @@ type policyRequest struct {
 }
 
 // CheckPolicy asks headscale whether it would accept text. A refusal is a
-// *StatusError with headscale's message.
+// *StatusError with headscale's problems in its message and Lines.
 func (c *Client) CheckPolicy(ctx context.Context, text string) error {
-	return c.call(ctx, http.MethodPost, []string{"policy", "check"}, nil, policyRequest{text}, nil)
+	return c.call(ctx, http.MethodPut, []string{"policy"}, url.Values{"dryRun": {"true"}}, policyRequest{text}, nil)
 }
 
-// SetPolicy replaces the policy. headscale applies it at once.
-func (c *Client) SetPolicy(ctx context.Context, text string) (Policy, error) {
+// SetPolicy replaces the policy, which headscale applies at once. A
+// non-empty etag (Policy.ETag) makes headscale refuse with
+// ErrPolicyChanged if the policy changed since it was read.
+func (c *Client) SetPolicy(ctx context.Context, text, etag string) (Policy, error) {
 	var out Policy
-	err := c.call(ctx, http.MethodPut, []string{"policy"}, nil, policyRequest{text}, &out)
+	var hdr []string
+	if etag != "" {
+		hdr = []string{"If-Match", etag}
+	}
+	h, err := c.callHeader(ctx, http.MethodPut, []string{"policy"}, nil, hdr, policyRequest{text}, &out)
+	if Is(err, "precondition_failed") {
+		return out, ErrPolicyChanged
+	}
+	if err == nil {
+		out.ETag = h.Get("ETag")
+	}
 	return out, err
 }

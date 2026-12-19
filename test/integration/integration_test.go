@@ -8,6 +8,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -29,8 +30,9 @@ import (
 	"github.com/nanosonde/hsadmin/internal/server"
 )
 
-// authID is a registration ID: "hskey-authreq-" plus 24 characters (38 in all).
-const authID = "hskey-authreq-integrationtest000000001"
+// authReq returns a registration ID: "hskey-authreq-" and 24 lower-case hex
+// digits, the form headscale 0.30's debug create-node takes.
+func authReq(n int) string { return fmt.Sprintf("hskey-authreq-%024x", n) }
 
 type headscaleProc struct {
 	bin, cfg string
@@ -71,7 +73,6 @@ func startHeadscale(t *testing.T) *headscaleProc {
 	cfg := fmt.Sprintf(`server_url: http://127.0.0.1:%[2]d
 listen_addr: 127.0.0.1:%[2]d
 metrics_listen_addr: 127.0.0.1:%[3]d
-grpc_listen_addr: 127.0.0.1:%[4]d
 noise:
   private_key_path: %[1]s/noise_private.key
 prefixes:
@@ -83,7 +84,6 @@ derp:
   urls: []
   paths:
     - %[1]s/derp.yaml
-  auto_update_enabled: false
 database:
   type: sqlite
   sqlite:
@@ -97,7 +97,7 @@ policy:
   mode: database
 log:
   level: warn
-`, dir, port, freePort(t), freePort(t))
+`, dir, port, freePort(t))
 	for name, data := range map[string]string{"derp.yaml": derp, "config.yaml": cfg} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
@@ -143,25 +143,53 @@ log:
 	return hp
 }
 
-// cli runs a headscale CLI command and returns its trimmed output.
+// cli runs a headscale CLI command and returns its trimmed standard output
+// (headscale 0.30 writes notes such as a new key's ID to stderr).
 func (hp *headscaleProc) cli(t *testing.T, args ...string) string {
 	t.Helper()
-	out, err := exec.Command(hp.bin, append([]string{"-c", hp.cfg}, args...)...).CombinedOutput()
+	cmd := exec.Command(hp.bin, append([]string{"-c", hp.cfg}, args...)...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("headscale %s: %v\n%s", strings.Join(args, " "), err, out)
+		t.Fatalf("headscale %s: %v\n%s%s", strings.Join(args, " "), err, out, stderr.String())
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// apiKey creates an API key with the CLI.
+func (hp *headscaleProc) apiKey(t *testing.T) string {
+	t.Helper()
+	key := hp.cli(t, "api", "keys", "create", "--expiry", "90d")
+	if !strings.HasPrefix(key, "hskey-api-") {
+		t.Fatalf("unexpected API key output %q", key)
+	}
+	return key
+}
+
+// device makes a node with the CLI that waits under id, as a device does
+// after tailscale up.
+func (hp *headscaleProc) device(t *testing.T, name, id string) {
+	t.Helper()
+	hp.cli(t, "debug", "create-node", "--name", name, "--key", id)
+}
+
+// setPolicy replaces the policy with the CLI.
+func (hp *headscaleProc) setPolicy(t *testing.T, text string) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "policy.hujson")
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hp.cli(t, "policy", "set", file)
 }
 
 func TestAgainstHeadscale(t *testing.T) {
 	hp := startHeadscale(t)
 	hp.cli(t, "users", "create", "anna")
-	key := hp.cli(t, "apikeys", "create", "--expiration", "90d")
-	if !strings.HasPrefix(key, "hskey-api-") {
-		t.Fatalf("unexpected API key output %q", key)
-	}
-	hp.cli(t, "debug", "create-node", "--name", "laptop", "--user", "anna", "--key", authID)
-	hp.cli(t, "auth", "register", "--auth-id", authID, "--user", "anna")
+	key := hp.apiKey(t)
+	hp.device(t, "laptop", authReq(1))
+	hp.cli(t, "auth", "register", authReq(1), "anna")
 
 	ctx := context.Background()
 	t.Run("client", func(t *testing.T) {
@@ -180,7 +208,7 @@ func TestAgainstHeadscale(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(nodes) != 1 || nodes[0].DisplayName() != "laptop" || nodes[0].User.Name != "anna" {
+		if len(nodes) != 1 || nodes[0].DisplayName() != "laptop" || nodes[0].User().Name != "anna" {
 			t.Fatalf("nodes = %+v", nodes)
 		}
 		if nodes[0].ExpiresAt() != nil {
@@ -190,21 +218,12 @@ func TestAgainstHeadscale(t *testing.T) {
 		if err != nil || len(users) != 1 || users[0].Name != "anna" {
 			t.Fatalf("users = %+v, %v", users, err)
 		}
-		keys, err := c.APIKeys(ctx)
-		if err != nil {
-			t.Fatal(err)
+		k, err := c.CurrentAPIKey(ctx)
+		if err != nil || !strings.HasPrefix(key, "hskey-api-"+k.Prefix+"-") {
+			t.Fatalf("current key %+v, %v", k, err)
 		}
-		found := false
-		for _, k := range keys {
-			if k.Matches(key) {
-				found = true
-				if k.Expiration == nil || time.Until(*k.Expiration) < 89*24*time.Hour {
-					t.Errorf("key expiration = %v", k.Expiration)
-				}
-			}
-		}
-		if !found {
-			t.Errorf("our key is not in %+v", keys)
+		if k.Expiry == nil || time.Until(*k.Expiry) < 89*24*time.Hour || k.Created == nil {
+			t.Errorf("key expiry = %v, created %v", k.Expiry, k.Created)
 		}
 		bad := headscale.New(hp.url, "hskey-api-nope-nope", nil)
 		if _, err := bad.Nodes(ctx); err != headscale.ErrUnauthorized {
@@ -254,21 +273,21 @@ func TestAgainstHeadscale(t *testing.T) {
 		}
 		poller.Poll(ctx)
 		snap := poller.Snapshot()
-		if snap.Err != nil || snap.Version != "v0.29.8" || snap.APIKey == nil {
+		if snap.Err != nil || !strings.HasPrefix(snap.Version, "v"+headscale.SupportedSeries+".") || snap.APIKey == nil {
 			t.Fatalf("snapshot: err=%v version=%q key=%v", snap.Err, snap.Version, snap.APIKey)
 		}
 
 		w = do(http.MethodGet, "/machines", nil, cookie)
 		body := w.Body.String()
-		for _, want := range []string{"laptop", "anna", "100.64.0.1", "1 machine · 0 online", "headscale v0.29.8 · live"} {
+		for _, want := range []string{"laptop", "anna", "100.64.0.1", "1 machine · 0 online", "headscale " + snap.Version + " · live"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("/machines lacks %q", want)
 			}
 		}
 
 		// A node added on the server shows up after the next poll.
-		hp.cli(t, "debug", "create-node", "--name", "phone", "--user", "anna", "--key", authID[:37]+"2")
-		hp.cli(t, "auth", "register", "--auth-id", authID[:37]+"2", "--user", "anna")
+		hp.device(t, "phone", authReq(2))
+		hp.cli(t, "auth", "register", authReq(2), "anna")
 		before := snap.Gen
 		poller.Poll(ctx)
 		if after := poller.Snapshot(); after.Gen == before || len(after.Nodes) != 2 {
@@ -355,7 +374,7 @@ func (u *ui) refused(target string, form url.Values, want string) {
 func TestActionsAgainstHeadscale(t *testing.T) {
 	hp := startHeadscale(t)
 	hp.cli(t, "users", "create", "anna")
-	key := hp.cli(t, "apikeys", "create", "--expiration", "90d")
+	key := hp.apiKey(t)
 	u, poller := newUI(t, hp, key)
 	c := headscale.New(hp.url, key, nil)
 	ctx := context.Background()
@@ -380,12 +399,12 @@ func TestActionsAgainstHeadscale(t *testing.T) {
 	u.redirect("/users/"+bobID, url.Values{"op": {"rename"}, "name": {"robert"}}, "/users/"+bobID+"?done=user-renamed")
 
 	// Register a waiting device (the CLI plays the device).
-	const pending = "hskey-authreq-integrationtest000000003"
-	hp.cli(t, "debug", "create-node", "--name", "tablet", "--user", "anna", "--key", pending)
-	u.refused("/machines/register", url.Values{"link": {"hskey-authreq-integrationtest000000009"}, "user": {"robert"}}, "valid for a few minutes only")
+	pending := authReq(3)
+	hp.device(t, "tablet", pending)
+	u.refused("/machines/register", url.Values{"link": {authReq(9)}, "user": {"robert"}}, "valid for a few minutes only")
 	loc = u.redirect("/machines/register", url.Values{"link": {hp.url.String() + "/register/" + pending}, "user": {"robert"}}, "/machines/")
 	n, ok := nodeByName("tablet")
-	if !ok || n.User.Name != "robert" || loc != "/machines/"+n.ID+"?done=registered" {
+	if !ok || n.User().Name != "robert" || loc != "/machines/"+n.ID+"?done=registered" {
 		t.Fatalf("registered node %+v (ok=%v), redirect %s", n, ok, loc)
 	}
 	page := "/machines/" + n.ID
@@ -425,22 +444,17 @@ func TestActionsAgainstHeadscale(t *testing.T) {
 		t.Errorf("machine page does not show the approved routes")
 	}
 	u.redirect(page, url.Values{"op": {"routes"}, "route": {"10.1.0.0/24"}}, page+"?done=routes")
-	if n, _ = nodeByName("tablet-2"); strings.Join(n.ApprovedRoutes, ",") != "10.1.0.0/24" {
-		t.Errorf("approved routes = %v", n.ApprovedRoutes)
+	if n, _ = nodeByName("tablet-2"); strings.Join(n.EnabledRoutes, ",") != "10.1.0.0/24" {
+		t.Errorf("approved routes = %v", n.EnabledRoutes)
 	}
 
 	// Tags need an owner in the policy; tagging hands the machine over.
 	u.refused(page, url.Values{"op": {"tags"}, "tags": {"tag:server"}}, "must have an owner in the policy")
-	policy := filepath.Join(t.TempDir(), "policy.json")
-	if err := os.WriteFile(policy, []byte(`{"tagOwners":{"tag:server":["anna@"]},"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	hp.cli(t, "policy", "set", "-f", policy)
+	hp.setPolicy(t, `{"tagOwners":{"tag:server":["anna@"]},"acls":[{"action":"accept","src":["*"],"dst":["*:*"]}]}`)
 	u.redirect(page, url.Values{"op": {"tags"}, "tags": {"server"}}, page+"?done=tags")
-	if n, _ = nodeByName("tablet-2"); strings.Join(n.Tags, ",") != "tag:server" {
-		t.Errorf("tagged node: tags %v", n.Tags)
+	if n, _ = nodeByName("tablet-2"); strings.Join(n.Tags(), ",") != "tag:server" || n.Owner.User != nil {
+		t.Errorf("tagged node: owner %+v", n.Owner)
 	}
-	t.Logf("a tagged node is listed with user %+v", n.User)
 	poller.Poll(ctx)
 	if b := u.do(http.MethodGet, page, nil).Body.String(); !strings.Contains(b, "Tagged machine") || strings.Contains(b, "tagged-devices") {
 		t.Errorf("machine page shows the pseudo user of a tagged machine")
@@ -455,25 +469,37 @@ func TestActionsAgainstHeadscale(t *testing.T) {
 		t.Fatalf("create key: %d\n%.2000s", w.Code, body)
 	}
 	keys, err := c.PreAuthKeys(ctx)
-	if err != nil || len(keys) != 1 || !strings.HasPrefix(full[1], strings.TrimSuffix(keys[0].Key, "***")) || !keys[0].Reusable {
+	if err != nil || len(keys) != 1 || !strings.HasPrefix(full[1], "hskey-auth-"+keys[0].Prefix+"-") || !keys[0].Reusable || keys[0].State != headscale.KeyValid {
 		t.Fatalf("keys after create: %+v, %v", keys, err)
 	}
-	if exp := keys[0].ExpiresAt(); exp == nil || time.Until(*exp) < 23*time.Hour || time.Until(*exp) > 25*time.Hour {
+	if exp := keys[0].Expiry; exp == nil || time.Until(*exp) < 23*time.Hour || time.Until(*exp) > 25*time.Hour {
 		t.Errorf("key expiry %v, want in 1 day", exp)
 	}
 	w = u.post("/keys", url.Values{"op": {"create"}, "tags": {"tag:server"}, "lifetime": {"1h"}, "ephemeral": {"1"}})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "headscale shows it only once") {
 		t.Errorf("tagged key: %d\n%.1500s", w.Code, w.Body)
 	}
-	u.redirect("/keys", url.Values{"op": {"expire"}, "id": {keys[0].ID}}, "/keys?done=key-expired")
-	u.redirect("/keys", url.Values{"op": {"delete"}, "id": {keys[0].ID}}, "/keys?done=key-deleted")
-	if keys, _ = c.PreAuthKeys(ctx); len(keys) != 1 || keys[0].User != nil || strings.Join(keys[0].ACLTags, ",") != "tag:server" || !keys[0].Ephemeral {
-		t.Errorf("keys after expire/delete: %+v", keys)
+	revoked := keys[0].ID
+	u.redirect("/keys", url.Values{"op": {"revoke"}, "id": {revoked}}, "/keys?done=key-revoked")
+	keys, _ = c.PreAuthKeys(ctx)
+	if len(keys) != 2 {
+		t.Errorf("keys after revoke: %+v", keys)
+	}
+	for _, k := range keys {
+		switch {
+		case k.ID == revoked && k.State != headscale.KeyRevoked:
+			t.Errorf("revoked key: %+v", k)
+		case k.ID != revoked && (k.State != headscale.KeyValid || k.Owner.User != nil || strings.Join(k.Owner.Tags, ",") != "tag:server" || !k.Ephemeral):
+			t.Errorf("tagged key: %+v", k)
+		}
+	}
+	if b := u.do(http.MethodGet, "/keys?all=1", nil).Body.String(); !strings.Contains(b, ">revoked<") {
+		t.Errorf("revoked key not shown with all=1")
 	}
 
 	// Deleting: a user with machines is refused, an empty one goes.
-	hp.cli(t, "debug", "create-node", "--name", "phone", "--user", "anna", "--key", "hskey-authreq-integrationtest000000004")
-	hp.cli(t, "auth", "register", "--auth-id", "hskey-authreq-integrationtest000000004", "--user", "anna")
+	hp.device(t, "phone", authReq(4))
+	hp.cli(t, "auth", "register", authReq(4), "anna")
 	poller.Poll(ctx)
 	u.refused("/users/1", url.Values{"op": {"delete"}, "confirm": {"anna"}}, "still owns machines")
 	u.redirect("/users/"+bobID, url.Values{"op": {"delete"}, "confirm": {"robert"}}, "/users?done=user-deleted")
@@ -507,7 +533,7 @@ func policyForm(t *testing.T, w *httptest.ResponseRecorder) url.Values {
 func TestPolicyAgainstHeadscale(t *testing.T) {
 	hp := startHeadscale(t)
 	hp.cli(t, "users", "create", "anna")
-	key := hp.cli(t, "apikeys", "create", "--expiration", "90d")
+	key := hp.apiKey(t)
 	u, _ := newUI(t, hp, key)
 	c := headscale.New(hp.url, key, nil)
 	ctx := context.Background()
@@ -521,12 +547,12 @@ func TestPolicyAgainstHeadscale(t *testing.T) {
 	// A refusal from headscale's check, with the line of a syntax error.
 	form.Set("policy", "{\n  \"acls\": [\n    {\"action\": \"accept\"\n     \"src\": [\"*\"], \"dst\": [\"*:*\"]}\n  ]\n}\n")
 	form.Set("op", "review")
-	u.refused("/policy", form, "hujson: line 4, column 6")
+	u.refused("/policy", form, "headscale does not accept this policy: line 4, column")
 	if !strings.Contains(u.post("/policy", form).Body.String(), `data-error-line="4"`) {
 		t.Error("error line not marked")
 	}
 	form.Set("policy", `{"acls":[{"action":"accept","src":["group:nobody"],"dst":["*:*"]}]}`)
-	u.refused("/policy", form, "group not defined in policy")
+	u.refused("/policy", form, `unknown group &#34;group:nobody&#34;`)
 
 	// First save, with comments and CRLF line breaks as a browser sends them.
 	first := "// family tailnet\n{\n  \"tagOwners\": {\"tag:server\": [\"anna@\"]},\n  \"acls\": [\n    {\"action\": \"accept\", \"src\": [\"*\"], \"dst\": [\"*:*\"]},\n  ],\n}\n"
@@ -552,11 +578,7 @@ func TestPolicyAgainstHeadscale(t *testing.T) {
 	form.Set("op", "review")
 	form = mergeForm(form, policyForm(t, u.post("/policy", form)))
 	cliText := `{"acls":[{"action":"accept","src":["anna@"],"dst":["*:*"]}]}`
-	file := filepath.Join(t.TempDir(), "cli.json")
-	if err := os.WriteFile(file, []byte(cliText), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	hp.cli(t, "policy", "set", "-f", file)
+	hp.setPolicy(t, cliText)
 	form.Set("op", "save")
 	w = u.post("/policy", form)
 	if !strings.Contains(w.Body.String(), "changed on the server after you opened it") {
@@ -597,6 +619,20 @@ func TestPolicyAgainstHeadscale(t *testing.T) {
 	if page := u.do(http.MethodGet, "/policy/history", nil).Body.String(); !strings.Contains(page, "restored an earlier version") {
 		t.Errorf("restore not marked in the history")
 	}
+
+	// headscale refuses a write based on a version that is no longer
+	// current (If-Match), so a change between our read and write survives.
+	read, err := c.Policy(ctx)
+	if err != nil || read.ETag == "" {
+		t.Fatalf("policy %+v, %v: no ETag", read, err)
+	}
+	hp.setPolicy(t, first)
+	if _, err := c.SetPolicy(ctx, "{}", read.ETag); !errors.Is(err, headscale.ErrPolicyChanged) {
+		t.Fatalf("stale write: %v, want ErrPolicyChanged", err)
+	}
+	if p, _ := c.Policy(ctx); p.Text != first {
+		t.Fatalf("stale write changed the policy: %q", p.Text)
+	}
 }
 
 // mergeForm copies the hidden fields of a page into form.
@@ -628,7 +664,7 @@ func TestPolicyTabsAgainstHeadscale(t *testing.T) {
 	hp := startHeadscale(t)
 	hp.cli(t, "users", "create", "anna")
 	hp.cli(t, "users", "create", "bob")
-	key := hp.cli(t, "apikeys", "create", "--expiration", "90d")
+	key := hp.apiKey(t)
 	start := `// home
 {
   "groups": {
@@ -644,11 +680,7 @@ func TestPolicyTabsAgainstHeadscale(t *testing.T) {
   "grants": [{"src": ["group:admins"], "dst": ["tag:server"], "ip": ["*"]}],
 }
 `
-	file := filepath.Join(t.TempDir(), "start.hujson")
-	if err := os.WriteFile(file, []byte(start), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	hp.cli(t, "policy", "set", "-f", file)
+	hp.setPolicy(t, start)
 	u, _ := newUI(t, hp, key)
 	c := headscale.New(hp.url, key, nil)
 	ctx := context.Background()

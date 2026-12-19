@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"html"
 	"io"
 	"net/http"
@@ -36,20 +37,36 @@ func (f *fakeHS) count() int {
 	return len(f.calls)
 }
 
+// problem writes an RFC 9457 problem as headscale 0.30 does. kind, if set,
+// is the object's kind.
+func problem(w http.ResponseWriter, status int, code, detail, kind string, extra ...string) {
+	obj := "null"
+	if kind != "" {
+		obj = `{"kind":"` + kind + `","id":"","name":""}`
+	}
+	errs, details := "[]", "{}"
+	if len(extra) > 0 {
+		errs = extra[0]
+	}
+	if len(extra) > 1 {
+		details = extra[1]
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, `{"type":"https://headscale.net/stable/ref/api/problems/#%s","status":%d,"code":%q,"detail":%q,"object":%s,"errors":%s,"details":%s}`,
+		code, status, code, detail, obj, errs, details)
+}
+
 // addWriteHandlers adds the endpoints phase 2 uses. Refusals copy headscale
-// 0.29.8's messages.
+// 0.30.0-alpha.1's problems.
 func addWriteHandlers(mux *http.ServeMux, f *fakeHS, auth func(http.HandlerFunc) http.HandlerFunc) {
-	const node = `{"node":{"id":"%s","name":"x","givenName":"x","user":{"id":"1","name":"anna"}}}`
+	const node = `{"id":"%s","name":"x","hostname":"x","owner":{"user":{"id":"1","name":"anna"},"tags":[]}}`
 	soon := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	past := time.Now().Add(-48 * time.Hour).UTC().Format(time.RFC3339)
-	fail := func(w http.ResponseWriter, code int, msg string) {
-		w.WriteHeader(code)
-		_, _ = io.WriteString(w, `{"code":2, "message":"`+msg+`", "details":[]}`)
-	}
 	h := func(pattern string, fn func(w http.ResponseWriter, r *http.Request, body string)) {
 		mux.HandleFunc(pattern, auth(func(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(r.Body)
-			call := r.Method + " " + r.URL.EscapedPath()
+			call := r.Method + " " + strings.TrimPrefix(r.URL.EscapedPath(), "/api/headscale/v0")
 			if r.URL.RawQuery != "" {
 				call += "?" + r.URL.RawQuery
 			}
@@ -65,65 +82,69 @@ func addWriteHandlers(mux *http.ServeMux, f *fakeHS, auth func(http.HandlerFunc)
 	nodeReply := func(w http.ResponseWriter, r *http.Request, _ string) {
 		_, _ = io.WriteString(w, strings.Replace(node, "%s", r.PathValue("id"), 1))
 	}
+	noContent := func(w http.ResponseWriter, r *http.Request, _ string) { w.WriteHeader(http.StatusNoContent) }
 
-	h("POST /api/v1/node/{id}/rename/{name}", func(w http.ResponseWriter, r *http.Request, b string) {
-		if r.PathValue("name") == "xn--bad" {
-			fail(w, 500, `renaming node: \"xn--bad\" is not a valid DNS label`)
+	h("PATCH /api/headscale/v0/nodes/{id}", func(w http.ResponseWriter, r *http.Request, b string) {
+		if strings.Contains(b, "xn--bad") {
+			problem(w, 422, "invalid_field", "A field is not valid.", "", `[{"location":"body.name","message":"is not a DNS label: letters, digits and '-', not at either end, at most 63"}]`)
 			return
 		}
 		nodeReply(w, r, b)
 	})
-	h("POST /api/v1/node/{id}/tags", func(w http.ResponseWriter, r *http.Request, b string) {
+	h("PUT /api/headscale/v0/nodes/{id}/tags", func(w http.ResponseWriter, r *http.Request, b string) {
 		if strings.Contains(b, "tag:other") {
-			fail(w, 400, "requested tags [tag:other] are invalid or not permitted")
+			problem(w, 422, "tags_not_permitted", "Every tag must be in tagOwners of the policy; details.tags names the others.", "", "[]", `{"tags":["tag:other"]}`)
 			return
 		}
 		nodeReply(w, r, b)
 	})
-	h("POST /api/v1/node/{id}/approve_routes", nodeReply)
-	h("POST /api/v1/node/{id}/expire", nodeReply)
-	h("DELETE /api/v1/node/{id}", func(w http.ResponseWriter, r *http.Request, _ string) { _, _ = io.WriteString(w, `{}`) })
-	h("POST /api/v1/auth/register", func(w http.ResponseWriter, r *http.Request, b string) {
-		if strings.Contains(b, "stale") {
-			fail(w, 500, "node not found in registration cache")
+	h("PUT /api/headscale/v0/nodes/{id}/routes", nodeReply)
+	h("POST /api/headscale/v0/nodes/{id}/expire", nodeReply)
+	h("DELETE /api/headscale/v0/nodes/{id}", noContent)
+	h("POST /api/headscale/v0/auth-requests/{id}/register", func(w http.ResponseWriter, r *http.Request, b string) {
+		if strings.Contains(r.PathValue("id"), "stale") {
+			problem(w, 404, "not_found", "No auth request has this ID. It may have timed out, or it was answered already.", "authRequest")
 			return
 		}
+		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, strings.Replace(node, "%s", "4", 1))
 	})
 
-	mux.HandleFunc("GET /api/v1/user", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/headscale/v0/users", auth(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"users":[
-		 {"id":"2","name":"bob","createdAt":"2026-11-01T10:00:00Z","displayName":"Bob B","email":"bob@example.net"},
-		 {"id":"1","name":"anna","createdAt":"2026-10-01T10:00:00Z","displayName":"","email":""}]}`)
+		 {"id":"2","name":"bob","created":"2026-11-01T10:00:00Z","displayName":"Bob B","email":"bob@example.net"},
+		 {"id":"1","name":"anna","created":"2026-10-01T10:00:00Z","displayName":"","email":""}]}`)
 	}))
-	h("POST /api/v1/user", func(w http.ResponseWriter, r *http.Request, b string) {
+	h("POST /api/headscale/v0/users", func(w http.ResponseWriter, r *http.Request, b string) {
 		if strings.Contains(b, `"anna"`) {
-			fail(w, 500, "creating user: creating user: constraint failed: UNIQUE constraint failed: users.name (2067)")
+			problem(w, 409, "name_taken", "The name equals a text of another user; object names it.", "user")
 			return
 		}
-		_, _ = io.WriteString(w, `{"user":{"id":"3","name":"carl"}}`)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"3","name":"carl"}`)
 	})
-	h("POST /api/v1/user/{id}/rename/{name}", func(w http.ResponseWriter, r *http.Request, _ string) {
-		_, _ = io.WriteString(w, `{"user":{"id":"`+r.PathValue("id")+`","name":"x"}}`)
+	h("PATCH /api/headscale/v0/users/{id}", func(w http.ResponseWriter, r *http.Request, _ string) {
+		_, _ = io.WriteString(w, `{"id":"`+r.PathValue("id")+`","name":"x"}`)
 	})
-	h("DELETE /api/v1/user/{id}", func(w http.ResponseWriter, r *http.Request, _ string) {
+	h("DELETE /api/headscale/v0/users/{id}", func(w http.ResponseWriter, r *http.Request, _ string) {
 		if r.PathValue("id") == "1" {
-			fail(w, 500, "user not empty: node(s) found")
+			problem(w, 409, "user_has_nodes", "The user owns nodes; send withNodes=true to delete them with it.", "user")
 			return
 		}
-		_, _ = io.WriteString(w, `{}`)
+		_, _ = io.WriteString(w, `{"nodes":[],"apiKeyCount":0,"authKeyCount":0,"expect":"x"}`)
 	})
 
-	mux.HandleFunc("GET /api/v1/preauthkey", auth(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"preAuthKeys":[
-		 {"id":"5","key":"hskey-auth-activeprefix-***","user":{"id":"1","name":"anna"},"reusable":true,"used":true,"expiration":"`+soon+`","createdAt":"2026-12-01T10:00:00Z","aclTags":[]},
-		 {"id":"6","key":"hskey-auth-oldprefix-***","user":null,"expiration":"`+past+`","createdAt":"2026-11-01T10:00:00Z","aclTags":["tag:server"]}]}`)
+	mux.HandleFunc("GET /api/headscale/v0/auth-keys", auth(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"authKeys":[
+		 {"id":"5","prefix":"activeprefix","owner":{"user":{"id":"1","name":"anna"},"tags":[]},"state":"valid","reusable":true,"used":true,"expiry":"`+soon+`","created":"2026-12-01T10:00:00Z"},
+		 {"id":"6","prefix":"oldprefix","owner":{"user":null,"tags":["tag:server"]},"state":"expired","expiry":"`+past+`","created":"2026-11-01T10:00:00Z"},
+		 {"id":"8","prefix":"goneprefix","owner":{"user":{"id":"1","name":"anna"},"tags":[]},"state":"revoked","expiry":"`+soon+`","created":"2026-10-01T10:00:00Z","revoked":"2026-12-01T10:00:00Z"}]}`)
 	}))
-	h("POST /api/v1/preauthkey", func(w http.ResponseWriter, r *http.Request, _ string) {
-		_, _ = io.WriteString(w, `{"preAuthKey":{"id":"7","key":"hskey-auth-newprefix-fullsecret","reusable":true,"expiration":"`+soon+`","aclTags":[]}}`)
+	h("POST /api/headscale/v0/auth-keys", func(w http.ResponseWriter, r *http.Request, _ string) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"7","prefix":"newprefix","key":"hskey-auth-newprefix-fullsecret","state":"valid","reusable":true,"expiry":"`+soon+`","owner":{"user":{"id":"1","name":"anna"},"tags":[]}}`)
 	})
-	h("POST /api/v1/preauthkey/expire", func(w http.ResponseWriter, r *http.Request, _ string) { _, _ = io.WriteString(w, `{}`) })
-	h("DELETE /api/v1/preauthkey", func(w http.ResponseWriter, r *http.Request, _ string) { _, _ = io.WriteString(w, `{}`) })
+	h("DELETE /api/headscale/v0/auth-keys/{id}", noContent)
 }
 
 // post sends a form and returns the response.
@@ -198,7 +219,7 @@ func TestMachineActions(t *testing.T) {
 
 	tomorrow := time.Now().AddDate(0, 0, 1)
 	day, _ := time.ParseInLocation("2006-01-02", tomorrow.Format("2006-01-02"), time.Local)
-	endOfDay := url.Values{"expiry": {day.AddDate(0, 0, 1).Add(-time.Second).UTC().Format(time.RFC3339)}}.Encode()
+	endOfDay := day.AddDate(0, 0, 1).Add(-time.Second).UTC().Format(time.RFC3339)
 
 	ok := []struct {
 		id   string
@@ -206,15 +227,14 @@ func TestMachineActions(t *testing.T) {
 		call string
 		to   string
 	}{
-		{"2", url.Values{"op": {"rename"}, "name": {"nas-2"}}, "POST /api/v1/node/2/rename/nas-2", "/machines/2?done=renamed"},
-		{"2", url.Values{"op": {"tags"}, "tags": {"server, tag:nas server"}}, `POST /api/v1/node/2/tags {"tags":["tag:server","tag:nas"]}`, "/machines/2?done=tags"},
-		{"1", url.Values{"op": {"tags"}, "tags": {""}}, `POST /api/v1/node/1/tags {"tags":[]}`, "/machines/1?done=tags"},
-		{"2", url.Values{"op": {"routes"}, "route": {"192.168.1.0/24"}, "exit": {"1"}}, `POST /api/v1/node/2/approve_routes {"routes":["192.168.1.0/24","0.0.0.0/0","::/0"]}`, "/machines/2?done=routes"},
-		{"2", url.Values{"op": {"routes"}}, `POST /api/v1/node/2/approve_routes {"routes":[]}`, "/machines/2?done=routes"},
-		{"2", url.Values{"op": {"expire-now"}, "confirm": {"1"}}, "POST /api/v1/node/2/expire", "/machines/2?done=expired"},
-		{"2", url.Values{"op": {"expire-at"}, "date": {tomorrow.Format("2006-01-02")}}, "POST /api/v1/node/2/expire?" + endOfDay, "/machines/2?done=expiry"},
-		{"3", url.Values{"op": {"never"}}, "POST /api/v1/node/3/expire?disableExpiry=true", "/machines/3?done=never"},
-		{"3", url.Values{"op": {"delete"}, "confirm": {" office-pc "}}, "DELETE /api/v1/node/3", "/machines?done=deleted"},
+		{"2", url.Values{"op": {"rename"}, "name": {"nas-2"}}, `PATCH /nodes/2 {"name":"nas-2"}`, "/machines/2?done=renamed"},
+		{"2", url.Values{"op": {"tags"}, "tags": {"server, tag:nas server"}}, `PUT /nodes/2/tags {"tags":["tag:server","tag:nas"]}`, "/machines/2?done=tags"},
+		{"2", url.Values{"op": {"routes"}, "route": {"192.168.1.0/24"}, "exit": {"1"}}, `PUT /nodes/2/routes {"routes":["192.168.1.0/24","0.0.0.0/0","::/0"]}`, "/machines/2?done=routes"},
+		{"2", url.Values{"op": {"routes"}}, `PUT /nodes/2/routes {"routes":[]}`, "/machines/2?done=routes"},
+		{"2", url.Values{"op": {"expire-now"}, "confirm": {"1"}}, "POST /nodes/2/expire", "/machines/2?done=expired"},
+		{"2", url.Values{"op": {"expire-at"}, "date": {tomorrow.Format("2006-01-02")}}, `PATCH /nodes/2 {"expiry":"` + endOfDay + `"}`, "/machines/2?done=expiry"},
+		{"3", url.Values{"op": {"never"}}, `PATCH /nodes/3 {"expiry":null}`, "/machines/3?done=never"},
+		{"3", url.Values{"op": {"delete"}, "confirm": {" office-pc "}}, "DELETE /nodes/3", "/machines?done=deleted"},
 	}
 	for _, tc := range ok {
 		what := tc.form.Get("op") + " " + tc.id
@@ -224,7 +244,13 @@ func TestMachineActions(t *testing.T) {
 		}
 	}
 
+	before := e.hs.count()
 	checkRedirect(t, "same name", e.post(c, "/machines/2", url.Values{"op": {"rename"}, "name": {"nas"}}), "/machines/2?done=nothing")
+	// headscale refuses an empty tag list; an untagged machine keeps none.
+	checkRedirect(t, "no tags", e.post(c, "/machines/1", url.Values{"op": {"tags"}, "tags": {""}}), "/machines/1?done=nothing")
+	if e.hs.count() != before {
+		t.Errorf("unchanged values were sent to headscale: %s", e.hs.last())
+	}
 
 	refused := []struct {
 		id   string
@@ -233,7 +259,7 @@ func TestMachineActions(t *testing.T) {
 		sent bool // whether headscale was asked
 	}{
 		{"2", url.Values{"op": {"rename"}, "name": {"bad name!"}}, "letters, digits and hyphens", false},
-		{"2", url.Values{"op": {"rename"}, "name": {"xn--bad"}}, "headscale refused the name", true},
+		{"2", url.Values{"op": {"rename"}, "name": {"xn--bad"}}, "body.name is not a DNS label", true},
 		{"2", url.Values{"op": {"tags"}, "tags": {"tag:other"}}, "must have an owner in the policy", true},
 		{"2", url.Values{"op": {"tags"}, "tags": {""}}, "must keep at least one tag", false},
 		{"2", url.Values{"op": {"tags"}, "tags": {"tag:a.b"}}, "is not a valid tag", false},
@@ -273,9 +299,9 @@ func TestRegisterDevice(t *testing.T) {
 	checkPage(t, "register form", e.get(c, "/machines/register?user=bob"), http.StatusOK,
 		"tailscale up --login-server="+e.hs.URL, `<option value="bob" selected>bob (Bob B)</option>`, `<option value="anna">anna</option>`)
 
-	id := "hskey-authreq-AbCdEfGhIjKlMnOpQrStUvWx"
+	id := "hskey-authreq-0123456789abcdef01234567"
 	checkRedirect(t, "register", e.post(c, "/machines/register", url.Values{"link": {"https://hs.example.net/register/" + id}, "user": {"anna"}}), "/machines/4?done=registered")
-	if want := `POST /api/v1/auth/register {"user":"anna","authId":"` + id + `"}`; e.hs.last() != want {
+	if want := `POST /auth-requests/` + id + `/register {"userId":"1"}`; e.hs.last() != want {
 		t.Errorf("headscale got %s", e.hs.last())
 	}
 	for form, want := range map[string]string{
@@ -308,15 +334,15 @@ func TestUsers(t *testing.T) {
 	checkPage(t, "/users/77", e.get(c, "/users/77"), http.StatusNotFound, "User not found")
 
 	checkRedirect(t, "create", e.post(c, "/users", url.Values{"op": {"create"}, "name": {"carl"}, "email": {"carl@example.net"}}), "/users/3?done=user-created")
-	if want := `POST /api/v1/user {"name":"carl","email":"carl@example.net"}`; e.hs.last() != want {
+	if want := `POST /users {"name":"carl","email":"carl@example.net"}`; e.hs.last() != want {
 		t.Errorf("headscale got %s", e.hs.last())
 	}
-	checkRedirect(t, "rename", e.post(c, "/users/2", url.Values{"op": {"rename"}, "name": {"Robert B"}}), "/users/2?done=user-renamed")
-	if want := "POST /api/v1/user/2/rename/Robert%20B"; e.hs.last() != want {
+	checkRedirect(t, "rename", e.post(c, "/users/2", url.Values{"op": {"rename"}, "name": {"robert"}}), "/users/2?done=user-renamed")
+	if want := `PATCH /users/2 {"name":"robert"}`; e.hs.last() != want {
 		t.Errorf("headscale got %s", e.hs.last())
 	}
 	checkRedirect(t, "delete", e.post(c, "/users/2", url.Values{"op": {"delete"}, "confirm": {"bob"}}), "/users?done=user-deleted")
-	if want := "DELETE /api/v1/user/2"; e.hs.last() != want {
+	if want := "DELETE /users/2"; e.hs.last() != want {
 		t.Errorf("headscale got %s", e.hs.last())
 	}
 	checkRedirect(t, "missing user", e.post(c, "/users/77", url.Values{"op": {"rename"}, "name": {"x"}}), "/users?done=missing-user")
@@ -348,12 +374,16 @@ func TestPreAuthKeys(t *testing.T) {
 	e.connect(c)
 
 	w := e.get(c, "/keys?user=1")
-	checkPage(t, "/keys", w, http.StatusOK, "hskey-auth-activeprefix-***", "active, used", "reusable",
-		`<option value="1" selected>anna</option>`, "Show 1 expired or used key")
-	if strings.Contains(w.Body.String(), "oldprefix") {
-		t.Error("expired key shown by default")
+	checkPage(t, "/keys", w, http.StatusOK, "hskey-auth-activeprefix-…", "active, used", "reusable",
+		`<option value="1" selected>anna</option>`, "Show 2 expired, used or revoked keys", `value="revoke"`)
+	if b := w.Body.String(); strings.Contains(b, "oldprefix") || strings.Contains(b, "goneprefix") {
+		t.Error("expired or revoked key shown by default")
 	}
-	checkPage(t, "/keys?all=1", e.get(c, "/keys?all=1"), http.StatusOK, "hskey-auth-oldprefix-***", "expired", "Show active keys only")
+	all := e.get(c, "/keys?all=1")
+	checkPage(t, "/keys?all=1", all, http.StatusOK, "hskey-auth-oldprefix-…", "expired", "hskey-auth-goneprefix-…", "revoked", "Show active keys only")
+	if n := strings.Count(all.Body.String(), `value="revoke"`); n != 1 {
+		t.Errorf("%d revoke buttons, want 1 (active keys only)", n)
+	}
 
 	start := time.Now()
 	w = e.post(c, "/keys", url.Values{"op": {"create"}, "user": {"1"}, "lifetime": {"7d"}, "reusable": {"1"}})
@@ -361,25 +391,21 @@ func TestPreAuthKeys(t *testing.T) {
 		`value="tailscale up --login-server=`+e.hs.URL+` --auth-key=hskey-auth-newprefix-fullsecret"`,
 		"headscale shows it only once", `data-copy="new-key"`)
 	call := e.hs.last()
-	if !strings.HasPrefix(call, `POST /api/v1/preauthkey {"user":"1","reusable":true,"ephemeral":false,"expiration":"`) || !strings.HasSuffix(call, `","aclTags":[]}`) {
+	if !strings.HasPrefix(call, `POST /auth-keys {"userId":"1","reusable":true,"ephemeral":false,"expiry":"`) || !strings.HasSuffix(call, `"}`) {
 		t.Errorf("create call: %s", call)
 	} else {
-		exp, err := time.Parse(time.RFC3339, strings.SplitN(strings.SplitN(call, `"expiration":"`, 2)[1], `"`, 2)[0])
+		exp, err := time.Parse(time.RFC3339, strings.SplitN(strings.SplitN(call, `"expiry":"`, 2)[1], `"`, 2)[0])
 		if want := start.Add(7 * 24 * time.Hour); err != nil || exp.Before(want.Add(-time.Minute)) || exp.After(want.Add(time.Minute)) {
 			t.Errorf("expiration %v, want about %v", exp, want)
 		}
 	}
 	e.post(c, "/keys", url.Values{"op": {"create"}, "user": {""}, "tags": {"server"}, "lifetime": {"1h"}, "ephemeral": {"1"}})
-	if call := e.hs.last(); !strings.Contains(call, `{"reusable":false,"ephemeral":true,`) || !strings.Contains(call, `"aclTags":["tag:server"]`) {
+	if call := e.hs.last(); !strings.Contains(call, `{"tags":["tag:server"],"reusable":false,"ephemeral":true,`) {
 		t.Errorf("tagged create call: %s", call)
 	}
 
-	checkRedirect(t, "expire", e.post(c, "/keys", url.Values{"op": {"expire"}, "id": {"5"}}), "/keys?done=key-expired")
-	if want := `POST /api/v1/preauthkey/expire {"id":"5"}`; e.hs.last() != want {
-		t.Errorf("headscale got %s", e.hs.last())
-	}
-	checkRedirect(t, "delete", e.post(c, "/keys", url.Values{"op": {"delete"}, "id": {"6"}}), "/keys?done=key-deleted")
-	if want := "DELETE /api/v1/preauthkey?id=6"; e.hs.last() != want {
+	checkRedirect(t, "revoke", e.post(c, "/keys", url.Values{"op": {"revoke"}, "id": {"5"}}), "/keys?done=key-revoked")
+	if want := "DELETE /auth-keys/5"; e.hs.last() != want {
 		t.Errorf("headscale got %s", e.hs.last())
 	}
 
@@ -390,7 +416,9 @@ func TestPreAuthKeys(t *testing.T) {
 		"no user, no tag": {url.Values{"op": {"create"}, "lifetime": {"1d"}}, "needs at least one tag"},
 		"bad lifetime":    {url.Values{"op": {"create"}, "user": {"1"}, "lifetime": {"forever"}}, "how long the key stays valid"},
 		"unknown user":    {url.Values{"op": {"create"}, "user": {"9"}, "lifetime": {"1d"}}, "Choose a user"},
-		"bad id":          {url.Values{"op": {"delete"}, "id": {"x"}}, "invalid ID"},
+		"bad id":          {url.Values{"op": {"revoke"}, "id": {"x"}}, "invalid ID"},
+		"user and tags":   {url.Values{"op": {"create"}, "user": {"1"}, "tags": {"server"}, "lifetime": {"1d"}}, "not both"},
+		"old op":          {url.Values{"op": {"expire"}, "id": {"5"}}, "Unknown action"},
 	} {
 		checkPage(t, what, e.post(c, "/keys", tc.form), http.StatusOK, tc.want, "alert-danger")
 	}

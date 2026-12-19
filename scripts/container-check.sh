@@ -38,9 +38,9 @@ docker run -d --name "$stack" --network none --user "$(id -u):$(id -g)" \
 		$hs serve > /tmp/hs/log 2>&1 &
 		for _ in $(seq 1 100); do [ -S /tmp/hs/headscale.sock ] && break; sleep 0.1; done
 		$hs users create anna >/dev/null
-		$hs debug create-node --name laptop --user anna --key hskey-authreq-containerchk000000000001 >/dev/null
-		$hs auth register --auth-id hskey-authreq-containerchk000000000001 --user anna >/dev/null
-		$hs apikeys create --expiration 30d > /tmp/hs/apikey
+		$hs debug create-node --name laptop --key hskey-authreq-c00000000000000000000001 >/dev/null
+		$hs auth register hskey-authreq-c00000000000000000000001 anna >/dev/null
+		$hs api keys create --expiry 30d 2>/dev/null > /tmp/hs/apikey
 		exec sleep infinity' >/dev/null
 for _ in $(seq 1 100); do docker exec "$stack" test -s /tmp/hs/apikey 2>/dev/null && break; sleep 0.2; done
 key=$(docker exec "$stack" cat /tmp/hs/apikey) || fail "headscale did not start"

@@ -27,7 +27,7 @@ jobs:
       - name: Build (gofmt, vet, unit tests, all targets)
         run: scripts/build.sh
       - name: Fetch and verify headscale
-        run: scripts/fetch-headscale.sh 0.29.8 amd64
+        run: scripts/fetch-headscale.sh 0.30.0-alpha.1 amd64
       - name: Browser check (headless Chrome, offline)
         run: scripts/browser-check.sh
       - name: Container check (image as a NAS runs it, offline)
@@ -47,7 +47,7 @@ jobs:
           retention-days: 14
 
   integration:
-    name: Integration tests (headscale 0.29.8)
+    name: Integration tests (headscale 0.30.0-alpha.1)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -55,6 +55,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch and verify headscale
-        run: scripts/fetch-headscale.sh 0.29.8 amd64
+        run: scripts/fetch-headscale.sh 0.30.0-alpha.1 amd64
       - name: Run integration tests (offline container)
         run: scripts/integration.sh

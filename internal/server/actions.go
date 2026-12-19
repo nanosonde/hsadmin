@@ -34,8 +34,7 @@ var notices = map[string]string{
 	"user-renamed":           i18n.M("User renamed."),
 	"user-renamed-policy":    i18n.M("User renamed. The policy's entries are changed too, but not saved yet: review and save the policy."),
 	"user-deleted":           i18n.M("User deleted."),
-	"key-expired":            i18n.M("Pre-auth key expired."),
-	"key-deleted":            i18n.M("Pre-auth key deleted."),
+	"key-revoked":            i18n.M("Pre-auth key revoked: devices can no longer join with it. headscale removes it from the list later."),
 	"policy-saved":           i18n.M("Policy saved. headscale applies it to all machines at once."),
 	"policy-saved-nohistory": i18n.M("Policy saved, but it could not be added to the local history (see the log)."),
 	"nothing":                i18n.M("Nothing changed."),
@@ -87,27 +86,38 @@ func readForm(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 }
 
-// explanations turn headscale's messages (measured on 0.29.8) into advice.
-var explanations = []struct{ match, text string }{
-	{"user not empty", i18n.M("This user still owns machines. Delete those machines first.")},
-	{"node not found in registration cache", i18n.M("headscale has no pending registration with this ID. An ID is valid for a few minutes only: run tailscale up on the device again and use the new link.")},
-	{"invalid or not permitted", i18n.M("headscale refused these tags. A tag must have an owner in the policy's tagOwners before machines can use it.")},
-	{"cannot remove all tags", i18n.M("A tagged machine must keep at least one tag: it no longer belongs to a user.")},
-	{"UNIQUE constraint failed: users.name", i18n.M("A user with this name already exists.")},
-	{"not a valid DNS label", i18n.M("headscale refused the name: use letters, digits and hyphens only (at most 63), starting and ending with a letter or digit.")},
-	{"user not found", i18n.M("This user does not exist (any more).")},
-	{"node not found", i18n.M("This machine does not exist (any more).")},
-	{"no longer exists in NodeStore", i18n.M("This machine does not exist (any more).")},
-	{"tag must start with", i18n.M("Tags must start with tag:, for example tag:server.")},
+// explanations turn headscale's problem codes (measured on 0.30.0-alpha.1)
+// into advice.
+var explanations = map[string]string{
+	"user_has_nodes":       i18n.M("This user still owns machines. Delete those machines first."),
+	"tags_not_permitted":   i18n.M("headscale refused these tags. A tag must have an owner in the policy's tagOwners before machines or keys can use it."),
+	"tags_required":        i18n.M("A tagged machine must keep at least one tag: it no longer belongs to a user."),
+	"name_taken":           i18n.M("A user with this name already exists."),
+	"email_taken":          i18n.M("A user with this e-mail address already exists."),
+	"expiry_in_past":       i18n.M("Pick a time in the future."),
+	"user_managed_by_oidc": i18n.M("This user comes from OIDC login, so headscale does not let it be changed here."),
+	"rate_limited":         i18n.M("headscale is answering too many requests right now. Wait a few seconds and try again."),
+	"forbidden":            i18n.M("headscale does not allow this API key to do that."),
+}
+
+// notFound explains a not_found problem by the kind of object.
+var notFound = map[string]string{
+	"node":        i18n.M("This machine does not exist (any more)."),
+	"user":        i18n.M("This user does not exist (any more)."),
+	"authKey":     i18n.M("This pre-auth key does not exist (any more)."),
+	"authRequest": i18n.M("headscale has no pending registration with this ID. An ID is valid for a few minutes only: run tailscale up on the device again and use the new link."),
 }
 
 // explain turns an action's error into a sentence for the page, in l.
 func explain(l i18n.Lang, err error) string {
 	var se *headscale.StatusError
 	if errors.As(err, &se) {
-		for _, e := range explanations {
-			if strings.Contains(se.Message, e.match) {
-				return l.T(e.text)
+		if text, ok := explanations[se.ProblemCode]; ok {
+			return l.T(text)
+		}
+		if se.ProblemCode == "not_found" {
+			if text, ok := notFound[se.Object]; ok {
+				return l.T(text)
 			}
 		}
 		if se.Message != "" {

@@ -381,7 +381,7 @@ func (s *Server) tabView(tab string, st policyState, l i18n.Lang) (policyTabView
 
 	machinesWith := map[string]int{}
 	for _, n := range st.snap.Nodes {
-		for _, t := range n.Tags {
+		for _, t := range n.Tags() {
 			machinesWith[t]++
 		}
 	}

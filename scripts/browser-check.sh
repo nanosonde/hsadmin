@@ -59,8 +59,8 @@ done
 	sleep 2
 	docker exec "$stack" sh -c '
 		hs="/headscale -c /tmp/hs/config.yaml"
-		$hs debug create-node --name phone --user anna --key hskey-authreq-browsertest0000000000002 &&
-		$hs auth register --auth-id hskey-authreq-browsertest0000000000002 --user anna' >/dev/null
+		$hs debug create-node --name phone --key hskey-authreq-b00000000000000000000002 &&
+		$hs auth register hskey-authreq-b00000000000000000000002 anna' >/dev/null
 ) &
 adder=$!
 
@@ -69,7 +69,7 @@ adder=$!
 	for _ in $(seq 1 1200); do [ -e "$OUT/add-pending" ] && break; sleep 0.1; done
 	[ -e "$OUT/add-pending" ] || exit 0
 	docker exec "$stack" /headscale -c /tmp/hs/config.yaml debug create-node \
-		--name tablet --user anna --key hskey-authreq-browsertest0000000000003 >/dev/null
+		--name tablet --key hskey-authreq-b00000000000000000000003 >/dev/null
 	touch "$OUT/pending-ready"
 ) &
 pender=$!

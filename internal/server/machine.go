@@ -59,9 +59,9 @@ func findNode(snap live.Snapshot, id string) (headscale.Node, bool) {
 }
 
 var registerMethods = map[string]string{
-	"REGISTER_METHOD_AUTH_KEY": i18n.M("pre-auth key"),
-	"REGISTER_METHOD_CLI":      i18n.M("registered by an admin"),
-	"REGISTER_METHOD_OIDC":     i18n.M("OIDC login"),
+	"authKey": i18n.M("pre-auth key"),
+	"cli":     i18n.M("registered by an admin"),
+	"oidc":    i18n.M("OIDC login"),
 }
 
 func (s *Server) machineView(snap live.Snapshot, id string, l i18n.Lang) machineView {
@@ -74,26 +74,26 @@ func (s *Server) machineView(snap live.Snapshot, id string, l i18n.Lang) machine
 	mv := s.machinesView(live.Snapshot{Nodes: []headscale.Node{n}, Changed: snap.Changed, Configured: true}, filter{}, l)
 	v.Found = true
 	v.Row = mv.Rows[0]
-	v.Tagged = len(n.Tags) > 0
-	v.Tags = n.Tags
+	v.Tagged = n.Tagged()
+	v.Tags = n.Tags()
 	v.NameInput = n.DisplayName()
-	v.TagsInput = strings.Join(n.Tags, " ")
-	if !n.CreatedAt.IsZero() {
-		v.Created = l.DateTime(n.CreatedAt)
+	v.TagsInput = strings.Join(n.Tags(), " ")
+	if !n.Created.IsZero() {
+		v.Created = l.DateTime(n.Created)
 	}
 	v.Method = l.T(registerMethods[n.RegisterMethod])
 
-	for _, p := range n.AvailableRoutes {
+	for _, p := range n.AdvertisedRoutes {
 		if isExitRoute(p) {
 			v.ExitAnnounced = true
 		} else {
-			v.Routes = append(v.Routes, routeChoice{Prefix: p, Announced: true, Approved: slices.Contains(n.ApprovedRoutes, p)})
+			v.Routes = append(v.Routes, routeChoice{Prefix: p, Announced: true, Approved: slices.Contains(n.EnabledRoutes, p)})
 		}
 	}
-	for _, p := range n.ApprovedRoutes {
+	for _, p := range n.EnabledRoutes {
 		if isExitRoute(p) {
 			v.ExitApproved = true
-		} else if !slices.Contains(n.AvailableRoutes, p) {
+		} else if !slices.Contains(n.AdvertisedRoutes, p) {
 			v.Routes = append(v.Routes, routeChoice{Prefix: p, Approved: true})
 		}
 	}
@@ -214,6 +214,11 @@ func (s *Server) handleMachineAction(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(tags) == 0 && v.Tagged {
 			fail(i18n.M("A tagged machine must keep at least one tag: it no longer belongs to a user."))
+			return
+		}
+		if len(tags) == 0 {
+			// headscale refuses an empty list (tags_required).
+			redirectDone(w, r, page, "nothing")
 			return
 		}
 		_, err = c.SetTags(ctx, id, tags)
@@ -349,11 +354,12 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		s.renderRegister(w, r, v, i18n.M("Paste the link the device shows after tailscale up; it contains hskey-authreq-…."))
 		return
 	}
-	if !slices.ContainsFunc(users, func(u headscale.User) bool { return u.Name == v.User }) {
+	i := slices.IndexFunc(users, func(u headscale.User) bool { return u.Name == v.User })
+	if i < 0 {
 		s.renderRegister(w, r, v, i18n.M("Choose the user the device will belong to."))
 		return
 	}
-	n, err := c.RegisterNode(ctx, v.User, authID)
+	n, err := c.RegisterNode(ctx, users[i].ID, authID)
 	if err != nil {
 		s.renderRegister(w, r, v, explain(l, err))
 		return

@@ -30,3 +30,6 @@ facts, and the phase-1 status and next steps.
 - An official headscale 0.29.8 binary (checksum verified) is at
   `/home/user/headscale_0.29.8_linux_amd64` for local integration tests.
   Run it only in a container with `--network none`.
+- Branch `headscale-0.30` targets headscale 0.30 (`/api/headscale/v0`) and
+  tests against 0.30.0-alpha.1 (`scripts/fetch-headscale.sh`, default
+  there). Don't release from it before a stable 0.30.0; `main` stays on 0.29.
