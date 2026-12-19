@@ -9,6 +9,31 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 
 ## [Unreleased]
 
+### Changed
+
+- **headscale 0.30 (branch `headscale-0.30`, not released yet).** hsadmin
+  now supports headscale **0.30.x instead of 0.29.x** and talks to its own
+  API, `/api/headscale/v0`, instead of the deprecated `/api/v1` (removed in
+  headscale 0.33). It is tested against the pre-release 0.30.0-alpha.1. With
+  headscale 0.29, keep using the current hsadmin release.
+- Saving the policy sends headscale the version it was based on
+  (`If-Match`): a change made by someone else while you save is no longer
+  overwritten; the review is shown again against their version.
+- Pre-auth keys are **revoked** instead of expired or deleted, as headscale
+  0.30 does it: a revoked key stops working at once and stays in the list
+  (under "show expired, used or revoked keys") until headscale removes it.
+  A key is for a user or for tags, not both.
+- Error messages come from headscale's problem codes, so they are more
+  precise (for example which field headscale refused, and every line of a
+  refused policy).
+- The commands shown for API keys follow headscale 0.30's CLI
+  (`headscale api keys create --expiry 90d`, `headscale api keys delete`,
+  `headscale policy set <file>`).
+- The API key's expiry warning reads the key in use directly from headscale
+  (`GET /me`) instead of matching its prefix in the key list.
+- A release can no longer be published against a headscale pre-release;
+  the workflow still runs its tests with one.
+
 ### Added
 
 #### Desktop program and connection
@@ -92,8 +117,7 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
   create (user or tags only, reusable, ephemeral, 1 hour to 90 days),
   expire and delete. A new key is shown once, with a copy button and the
   matching `tailscale up` command. The form offers the policy's tags as
-  one-click suggestions and warns when a new key has a tag without an owner
-  in the policy (headscale does not check that).
+  one-click suggestions.
 
 #### Policy
 

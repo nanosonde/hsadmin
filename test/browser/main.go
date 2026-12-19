@@ -169,7 +169,7 @@ func main() {
 	}
 	must(chromedp.Run(ctx, chromedp.Evaluate("window.__marker = 43", nil)), "set marker")
 	check(strings.Contains(eval[string](ctx, countsJS), "1 machine · 0 online"), "counts: %q", eval[string](ctx, countsJS))
-	err = waitJS(ctx, "document.querySelector('#status').textContent.includes('v0.29.8 · live')", 10*time.Second)
+	err = waitJS(ctx, "document.querySelector('#status').textContent.includes('v0.30.') && document.querySelector('#status').textContent.includes(' · live')", 10*time.Second)
 	check(err == nil, "status shows version and live: %q", eval[string](ctx, "document.querySelector('#status').textContent.trim()"))
 	check(eval[string](ctx, "(document.querySelector('.key-warning')||{}).textContent||''") != "", "API key expiry warning shown (10-day key)")
 	check(eval[string](ctx, "getComputedStyle(document.querySelector('.app-header')).backgroundColor") == "rgb(31, 35, 40)", "app.css applied (header colour)")
@@ -258,7 +258,7 @@ func main() {
 	must(chromedp.Run(ctx, waitVisible(`a[href="/machines/register"]`, chromedp.ByQuery)), "open Add device")
 	click(ctx, `a[href="/machines/register"]`, "open Add device")
 	must(chromedp.Run(ctx, waitVisible("#link", chromedp.ByID),
-		chromedp.SetValue("#link", "http://127.0.0.1:18080/register/hskey-authreq-browsertest0000000000003", chromedp.ByID),
+		chromedp.SetValue("#link", "http://127.0.0.1:18080/register/hskey-authreq-b00000000000000000000003", chromedp.ByID),
 		chromedp.SetValue("#user", "anna", chromedp.ByID)), "register device")
 	click(ctx, "form button[type=submit]", "register device")
 	err = waitJS(ctx, "location.search === '?done=registered' && document.querySelector('h1').textContent === 'tablet'", 10*time.Second)
@@ -298,9 +298,9 @@ func main() {
 	check(eval[int](ctx, "document.querySelectorAll('tbody tr[id^=key-]').length") == 1, "new key listed")
 	must(chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90)), "screenshot")
 	_ = os.WriteFile("/out/keys.png", shot, 0o644)
-	click(ctx, `tbody tr[id^=key-] button.btn-outline-secondary`, "expire key")
-	err = waitJS(ctx, "location.search === '?done=key-expired' && document.querySelectorAll('tbody tr[id^=key-]').length === 0", 10*time.Second)
-	check(err == nil, "expired key leaves the active list")
+	click(ctx, `tbody tr[id^=key-] button.btn-outline-danger`, "revoke key")
+	err = waitJS(ctx, "location.search === '?done=key-revoked' && document.querySelectorAll('tbody tr[id^=key-]').length === 0", 10*time.Second)
+	check(err == nil, "revoked key leaves the active list")
 
 	// Skeletons: a click shows the page's static text at once, with
 	// placeholders for headscale's data. Here headscale answers too fast to

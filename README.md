@@ -3,7 +3,7 @@
 [![CI](https://github.com/nanosonde/hsadmin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nanosonde/hsadmin/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/nanosonde/hsadmin?sort=date)](https://github.com/nanosonde/hsadmin/releases/latest)
 [![Go](https://img.shields.io/github/go-mod/go-version/nanosonde/hsadmin)](go.mod)
-[![headscale](https://img.shields.io/badge/headscale-0.29.x-blue)](https://github.com/juanfont/headscale)
+[![headscale](https://img.shields.io/badge/headscale-0.30.x-blue)](https://github.com/juanfont/headscale)
 [![License: MIT](https://img.shields.io/github/license/nanosonde/hsadmin)](LICENSE)
 
 An admin UI for [headscale](https://github.com/juanfont/headscale), made
@@ -26,14 +26,18 @@ HuJSON text, with check, diff, conflict detection and a history), in German
 or English, light or dark. See [docs/PLAN.md](docs/PLAN.md) for what comes
 next.
 
-Supported headscale version: **0.29.x**.
+Supported headscale version: **0.30.x**, through headscale's own API
+(`/api/headscale/v0`). This branch is tested against the pre-release
+0.30.0-alpha.1 and is not released yet; the released hsadmin supports
+0.29.x. headscale's own API may change in any minor release, so each hsadmin
+build supports one series.
 
 ## Use it on the desktop
 
 1. Create an API key on the headscale server:
 
    ```sh
-   headscale apikeys create --expiration 90d
+   headscale api keys create --expiry 90d
    ```
 
 2. Start `hsadmin` (on Windows, `hsadmin_…_windows_amd64.exe`).
@@ -52,7 +56,7 @@ with a password instead of the desktop's one-time link. The API key comes
 from the container's environment.
 
 1. Create an API key on the headscale server:
-   `headscale apikeys create --expiration 90d`.
+   `headscale api keys create --expiry 90d`.
 2. Start the container with `HSADMIN_API_KEY` (or `HSADMIN_API_KEY_FILE`
    for a Docker secret), optionally `HSADMIN_SERVER`, and a volume on
    `/config`.
@@ -137,8 +141,8 @@ locked until the connection is back.
 - **By approving the login:** run `tailscale up --login-server=…` on the
   device. It shows a link ending in `/register/hskey-authreq-…`. Paste it
   under **Machines → Add device** within a few minutes and choose the user.
-  headscale 0.29 cannot list devices waiting for registration, so
-  hsadmin only learns about them from that link.
+  headscale cannot list devices waiting for registration (their ID is a
+  secret), so hsadmin only learns about them from that link.
 
 ### Editing the policy
 
@@ -163,7 +167,8 @@ The **Text** tab shows the whole policy as HuJSON. **Check** asks
 headscale whether it would accept the text; **Review changes** also shows
 what changes against the server's version, and **Save policy** applies it
 to all machines at once. If someone changed the policy after you opened it,
-saving stops and shows the changes against their version first.
+saving stops and shows the changes against their version first; headscale
+itself refuses the save (`If-Match`) if the change lands while you save.
 
 Every save is kept on this computer (newest 200, in `policy-history/` in
 the config directory), together with the version it replaced when that one
@@ -173,7 +178,7 @@ into the editor to restore it.
 
 headscale must store its policy in its database (`policy.mode: database`).
 With `policy.mode: file` the API cannot change it; import the file once
-with `headscale policy set -f <file>` after switching.
+with `headscale policy set <file>` after switching.
 
 ### Options
 
@@ -245,7 +250,7 @@ Releases are made by the manually triggered GitHub Actions workflow
 
 | Input | Default | Meaning |
 |---|---|---|
-| `headscale_version` | `0.29.8` | headscale release the integration and browser tests run against. It must be in the supported series. |
+| `headscale_version` | `0.30.0-alpha.1` | headscale release the integration and browser tests run against. It must be in the supported series. A pre-release is refused with `publish_release`. |
 | `browser_check` | `true` | Drives the built program with headless Chrome before publishing (see [scripts/browser-check.sh](scripts/browser-check.sh)). |
 | `publish_release` | `true` | Pushes the container image `ghcr.io/nanosonde/hsadmin:<date>-<commit>` and `:latest` (linux/amd64 and arm64), and creates a GitHub Release `hsadmin-<date>-<commit>` with all binaries, `SHA256SUMS`, `THIRD_PARTY_LICENSES.txt` and `build-info.env`. Its notes list the commits since the previous release, plus changes of the supported headscale series and the Go version. |
 | `prerelease` | `true` | Marks the GitHub Release as a pre-release, so it does not become "Latest". hsadmin then shows the commit it was built from. Off makes a full release, which needs a version tag (see below). |

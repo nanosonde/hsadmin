@@ -10,22 +10,28 @@ import (
 	"testing"
 )
 
-// policyServer answers like headscale 0.29.8 (messages copied from it).
-func policyServer(t *testing.T, get string, getCode int) (*Client, *[]recorded) {
+// policyServer answers like headscale 0.30.0-alpha.1 (bodies copied from it).
+func policyServer(t *testing.T, get string) (*Client, *[]recorded) {
 	t.Helper()
 	var got []recorded
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		got = append(got, recorded{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, string(b)})
-		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/policy":
-			w.WriteHeader(getCode)
+		got = append(got, recorded{r.Method, r.URL.EscapedPath(), r.URL.RawQuery + " " + r.Header.Get("If-Match"), string(b)})
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/headscale/v0/policy":
+			w.Header().Set("ETag", `"e1"`)
 			_, _ = io.WriteString(w, get)
-		case "POST /api/v1/policy/check":
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, `{"code":3, "message":"parsing policy: group not defined in policy: \"group:x\"", "details":[]}`)
-		case "PUT /api/v1/policy":
-			_, _ = io.WriteString(w, `{"policy":"{}", "updatedAt":"2026-12-05T09:09:17.437688429Z"}`)
+		case r.Method == "PUT" && r.URL.Path == "/api/headscale/v0/policy" && r.URL.Query().Get("dryRun") == "true":
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"code":"policy_invalid","detail":"The policy is not valid. Nothing was changed.","object":null,"errors":[],"details":{"failedTestCount":0,"failedTests":[],"policyErrorCount":1,"policyErrors":[{"message":"unknown group \"group:nobody\"","line":1,"column":36}],"testsNotRun":0}}`)
+		case r.Method == "PUT" && r.URL.Path == "/api/headscale/v0/policy" && r.Header.Get("If-Match") == `"stale"`:
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusPreconditionFailed)
+			_, _ = io.WriteString(w, `{"code":"precondition_failed","detail":"The policy changed since its ETag was read; nothing was written. Read it again.","object":null,"errors":[],"details":{}}`)
+		case r.Method == "PUT" && r.URL.Path == "/api/headscale/v0/policy":
+			w.Header().Set("ETag", `"e2"`)
+			_, _ = io.WriteString(w, `{"policy":"{}","updated":"2026-12-19T10:17:05.334971Z","mode":"database","path":""}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -38,36 +44,45 @@ func policyServer(t *testing.T, get string, getCode int) (*Client, *[]recorded) 
 func TestPolicy(t *testing.T) {
 	ctx := context.Background()
 
-	c, _ := policyServer(t, `{"code":2, "message":"loading ACL from database: acl policy not found", "details":[]}`, 500)
-	if _, err := c.Policy(ctx); !errors.Is(err, ErrNoPolicy) {
-		t.Fatalf("no policy: err = %v, want ErrNoPolicy", err)
+	c, _ := policyServer(t, `{"policy":"","updated":null,"mode":"database","path":""}`)
+	p, err := c.Policy(ctx)
+	if !errors.Is(err, ErrNoPolicy) || p.ETag != `"e1"` {
+		t.Fatalf("no policy: %+v, %v; want ErrNoPolicy with the ETag", p, err)
 	}
 
-	c, _ = policyServer(t, `{"policy":"{\"acls\":[]}", "updatedAt":null}`, 200)
-	p, err := c.Policy(ctx)
-	if err != nil || p.Text != `{"acls":[]}` || !p.FileMode() {
+	c, _ = policyServer(t, `{"policy":"{\"acls\":[]}","updated":null,"mode":"file","path":"/etc/headscale/policy.hujson"}`)
+	p, err = c.Policy(ctx)
+	if err != nil || p.Text != `{"acls":[]}` || !p.FileMode() || p.Path == "" {
 		t.Fatalf("file mode: %+v, %v", p, err)
 	}
 
-	c, got := policyServer(t, `{"policy":"// c\n{}", "updatedAt":"2026-12-05T09:09:15.933958591Z"}`, 200)
+	c, got := policyServer(t, `{"policy":"// c\n{}","updated":"2026-12-19T10:17:05.582043Z","mode":"database","path":""}`)
 	p, err = c.Policy(ctx)
-	if err != nil || p.Text != "// c\n{}" || p.FileMode() || p.UpdatedAt.Nanosecond() != 933958591 {
+	if err != nil || p.Text != "// c\n{}" || p.FileMode() || p.UpdatedAt.Nanosecond() != 582043000 || p.ETag != `"e1"` {
 		t.Fatalf("database mode: %+v, %v", p, err)
 	}
 
 	err = c.CheckPolicy(ctx, "{\"acls\":[]}\n")
 	var se *StatusError
-	if !errors.As(err, &se) || se.Code != 400 || se.Message != `parsing policy: group not defined in policy: "group:x"` {
+	if !errors.As(err, &se) || se.Code != 422 || se.Message != `line 1, column 36: unknown group "group:nobody"` || len(se.Lines) != 1 {
 		t.Fatalf("check: %v", err)
 	}
-	p, err = c.SetPolicy(ctx, "{}")
-	if err != nil || p.Text != "{}" || p.UpdatedAt == nil {
+	p, err = c.SetPolicy(ctx, "{}", p.ETag)
+	if err != nil || p.Text != "{}" || p.UpdatedAt == nil || p.ETag != `"e2"` {
 		t.Fatalf("set: %+v, %v", p, err)
 	}
+	if _, err = c.SetPolicy(ctx, "{}", `"stale"`); !errors.Is(err, ErrPolicyChanged) {
+		t.Fatalf("stale set: %v", err)
+	}
+	if _, err = c.SetPolicy(ctx, "{}", ""); err != nil {
+		t.Fatalf("set without ETag: %v", err)
+	}
 	want := []recorded{
-		{"GET", "/api/v1/policy", "", ""},
-		{"POST", "/api/v1/policy/check", "", `{"policy":"{\"acls\":[]}\n"}`},
-		{"PUT", "/api/v1/policy", "", `{"policy":"{}"}`},
+		{"GET", "/api/headscale/v0/policy", " ", ""},
+		{"PUT", "/api/headscale/v0/policy", "dryRun=true ", `{"policy":"{\"acls\":[]}\n"}`},
+		{"PUT", "/api/headscale/v0/policy", ` "e1"`, `{"policy":"{}"}`},
+		{"PUT", "/api/headscale/v0/policy", ` "stale"`, `{"policy":"{}"}`},
+		{"PUT", "/api/headscale/v0/policy", " ", `{"policy":"{}"}`},
 	}
 	if len(*got) != len(want) {
 		t.Fatalf("requests: %+v", *got)

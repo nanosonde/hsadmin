@@ -21,7 +21,7 @@
     <div class="mb-3">
       <div class="form-label">{{t "API key"}}</div>
       {{- if .Setup.KeyMissing}}
-      <div class="alert alert-warning mb-0" role="alert">{{th "No API key set. Create one on the server with <code>headscale apikeys create --expiration 90d</code>, put it into the container's <code>HSADMIN_API_KEY</code> variable (or a file named by <code>HSADMIN_API_KEY_FILE</code>) and restart the container."}}</div>
+      <div class="alert alert-warning mb-0" role="alert">{{th "No API key set. Create one on the server with <code>headscale api keys create --expiry 90d</code>, put it into the container's <code>HSADMIN_API_KEY</code> variable (or a file named by <code>HSADMIN_API_KEY_FILE</code>) and restart the container."}}</div>
       {{- else}}
       <p class="form-text mt-0">{{th "From the container's environment (<code>HSADMIN_API_KEY</code> or <code>HSADMIN_API_KEY_FILE</code>). To replace it, change the variable and restart the container."}}</p>
       {{- end}}
@@ -34,7 +34,7 @@
         {{- if .Setup.KeyFromEnv}}{{t "Leave empty to use the key from HSADMIN_API_KEY."}}
         {{- else if .Setup.HasKey}}{{t "Leave empty to keep the stored key."}}
         {{- end}}
-        {{th "Create one on the server with <code>headscale apikeys create --expiration 90d</code>. Short-lived keys limit the damage if one leaks."}}
+        {{th "Create one on the server with <code>headscale api keys create --expiry 90d</code>. Short-lived keys limit the damage if one leaks."}}
       </div>
     </div>
     {{- end}}
@@ -44,9 +44,9 @@
   {{- with .Setup.Key}}
   <div id="api-key" class="key-facts">
     <h3>{{t "API key in use"}}</h3>
-    <p class="mb-1"><span class="mono">{{.Prefix}}…</span> · {{if .Expires}}{{t "expires %s" .Expires}} <span class="{{.Class}}">({{.In}})</span>{{else}}<span class="{{.Class}}">{{.In}}</span>{{end}}</p>
+    <p class="mb-1"><span class="mono">hskey-api-{{.Prefix}}-…</span> · {{if .Expires}}{{t "expires %s" .Expires}} <span class="{{.Class}}">({{.In}})</span>{{else}}<span class="{{.Class}}">{{.In}}</span>{{end}}</p>
     {{- if .Advice}}
-    <p class="panel-help mb-0">{{th "Keys that never expire, or live longer than 90 days, stay valid if they leak. Create a new key with <code>headscale apikeys create --expiration 90d</code>, connect with it above, then expire the old one with <code>headscale apikeys expire --prefix %s</code>." .Prefix}}</p>
+    <p class="panel-help mb-0">{{th "Keys that never expire, or live longer than 90 days, stay valid if they leak. Create a new key with <code>headscale api keys create --expiry 90d</code>, connect with it above, then revoke the old one with <code>headscale api keys delete %s</code>." .Prefix}}</p>
     {{- else}}
     <p class="panel-help mb-0">{{t "hsadmin warns in the header 14 days before the key expires. Then create a new one and connect with it above."}}</p>
     {{- end}}

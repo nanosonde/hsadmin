@@ -20,9 +20,6 @@
     <input class="form-control mono select-all" id="new-command" value="{{.Command}}" readonly>
     <button class="btn btn-outline-primary" type="button" data-copy="new-command">{{t "Copy"}}</button>
   </div>
-  {{- with .Unowned}}
-  <div class="alert alert-warning mt-3 mb-0">{{t "The policy has no owner for %s. headscale created the key anyway: check the spelling, or add the tag to the policy." .}} <a href="/policy/tags">{{t "Tag owners"}}</a></div>
-  {{- end}}
 </section>
 {{- end}}
 
@@ -80,9 +77,8 @@
       <td class="nowrap">{{.Created}}</td>
       <td class="row-actions">
         {{- if .Active}}
-        <form method="post" action="/keys" hx-disabled-elt="find button"><input type="hidden" name="op" value="expire"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-sm btn-outline-secondary" type="submit">{{t "Expire"}}</button></form>
+        <form method="post" action="/keys" hx-disabled-elt="find button"><input type="hidden" name="op" value="revoke"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-sm btn-outline-danger" type="submit">{{t "Revoke"}}</button></form>
         {{- end}}
-        <form method="post" action="/keys" hx-disabled-elt="find button"><input type="hidden" name="op" value="delete"><input type="hidden" name="id" value="{{.ID}}"><button class="btn btn-sm btn-outline-danger" type="submit">{{t "Delete"}}</button></form>
       </td>
     </tr>
     {{- else}}
@@ -93,6 +89,6 @@
   </table>
 </div>
 {{- if .Keys.Inactive}}
-<p class="live-note">{{if .Keys.ShowAll}}<a href="/keys">{{t "Show active keys only"}}</a>{{else}}<a href="/keys?all=1">{{n .Keys.Inactive "Show %d expired or used key" "Show %d expired or used keys"}}</a>{{end}}</p>
+<p class="live-note">{{if .Keys.ShowAll}}<a href="/keys">{{t "Show active keys only"}}</a>{{else}}<a href="/keys?all=1">{{n .Keys.Inactive "Show %d expired, used or revoked key" "Show %d expired, used or revoked keys"}}</a>{{end}}</p>
 {{- end}}
 {{end}}

@@ -68,7 +68,7 @@
 {{template "policy-tabs" .Tab}}
 {{template "draft-bar" .DraftBar}}
 {{- if .FileMode}}
-<div class="alert alert-warning">{{th "headscale reads this policy from a file (<span class=\"mono\">policy.mode: file</span>), so it can be shown but not changed here. To edit it here, set <span class=\"mono\">policy.mode: database</span> in headscale's configuration and import the file once with <span class=\"mono\">headscale policy set -f &lt;file&gt;</span>. On a headscale-os appliance, <span class=\"mono\">headscale-os-policy-to-db</span> does both."}}</div>
+<div class="alert alert-warning">{{th "headscale reads this policy from a file (<span class=\"mono\">policy.mode: file</span>), so it can be shown but not changed here. To edit it here, set <span class=\"mono\">policy.mode: database</span> in headscale's configuration and import the file once with <span class=\"mono\">headscale policy set &lt;file&gt;</span>. On a headscale-os appliance, <span class=\"mono\">headscale-os-policy-to-db</span> does both."}}</div>
 {{- end}}
 {{- with .ParseError}}<div class="alert alert-danger">{{.}}</div>{{end}}
 {{- range .Warnings}}<div class="alert alert-warning">{{.}}</div>{{end}}

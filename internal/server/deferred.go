@@ -75,8 +75,8 @@ func (s *Server) userSkeleton(w http.ResponseWriter, r *http.Request) {
 	v := userView{Found: true, User: userRow{ID: r.PathValue("id")}}
 	// The machine list knows the names of users with machines.
 	for _, n := range s.poller.Snapshot().Nodes {
-		if n.User.ID == v.User.ID && n.User.Name != "" {
-			v.User.Name = n.User.Name
+		if u := n.User(); u.ID == v.User.ID && u.Name != "" {
+			v.User.Name = u.Name
 			break
 		}
 	}

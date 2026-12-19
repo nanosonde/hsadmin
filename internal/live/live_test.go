@@ -14,7 +14,7 @@ import (
 type fakeSource struct {
 	mu    sync.Mutex
 	nodes []headscale.Node
-	keys  []headscale.APIKey
+	key   headscale.APIKey
 	err   error
 }
 
@@ -23,11 +23,10 @@ func (f *fakeSource) Nodes(context.Context) ([]headscale.Node, error) {
 	defer f.mu.Unlock()
 	return append([]headscale.Node(nil), f.nodes...), f.err
 }
-func (f *fakeSource) APIKeys(context.Context) ([]headscale.APIKey, error) { return f.keys, nil }
+func (f *fakeSource) CurrentAPIKey(context.Context) (headscale.APIKey, error) { return f.key, nil }
 func (f *fakeSource) Version(context.Context) (headscale.Version, error) {
-	return headscale.Version{Version: "v0.29.8"}, nil
+	return headscale.Version{Version: "v0.30.0"}, nil
 }
-func (f *fakeSource) APIKey() string { return "hskey-api-abc-secret" }
 
 func pending(ch <-chan struct{}) bool {
 	select {
@@ -44,10 +43,10 @@ func TestPollerDiff(t *testing.T) {
 	exp := now.Add(10 * 24 * time.Hour)
 	src := &fakeSource{
 		nodes: []headscale.Node{
-			{ID: "2", GivenName: "zeta", LastSeen: &seen},
-			{ID: "1", GivenName: "Alpha"},
+			{ID: "2", Name: "zeta", LastSeen: &seen},
+			{ID: "1", Name: "Alpha"},
 		},
-		keys: []headscale.APIKey{{ID: "7", Prefix: "hskey-api-abc-***", Expiration: &exp}},
+		key: headscale.APIKey{ID: "7", Prefix: "abc", Expiry: &exp},
 	}
 	p := New(5 * time.Second)
 	p.now = func() time.Time { return now }
@@ -68,13 +67,13 @@ func TestPollerDiff(t *testing.T) {
 	if !pending(ch) {
 		t.Fatal("first poll must notify")
 	}
-	if len(s.Nodes) != 2 || s.Nodes[0].GivenName != "Alpha" {
+	if len(s.Nodes) != 2 || s.Nodes[0].Name != "Alpha" {
 		t.Fatalf("nodes not sorted: %+v", s.Nodes)
 	}
 	if len(s.Changed) != 0 {
 		t.Errorf("first poll marks no changes, got %v", s.Changed)
 	}
-	if s.Version != "v0.29.8" {
+	if s.Version != "v0.30.0" {
 		t.Errorf("Version = %q", s.Version)
 	}
 	if s.APIKey == nil || s.APIKey.ID != "7" {
@@ -92,7 +91,7 @@ func TestPollerDiff(t *testing.T) {
 
 	// zeta goes online: notified, marked.
 	now = now.Add(5 * time.Second)
-	src.nodes[0].Online = true
+	src.nodes[0].ConnectedToControl = true
 	p.Poll(ctx)
 	s = p.Snapshot()
 	if !pending(ch) || s.Gen == gen {
@@ -145,9 +144,9 @@ func (c *countingSource) Nodes(ctx context.Context) ([]headscale.Node, error) {
 	return c.fakeSource.Nodes(ctx)
 }
 
-func (c *countingSource) APIKeys(ctx context.Context) ([]headscale.APIKey, error) {
+func (c *countingSource) CurrentAPIKey(ctx context.Context) (headscale.APIKey, error) {
 	c.keyCalls.Add(1)
-	return c.fakeSource.APIKeys(ctx)
+	return c.fakeSource.CurrentAPIKey(ctx)
 }
 
 func TestIdleWithoutSubscribers(t *testing.T) {

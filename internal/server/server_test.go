@@ -21,39 +21,43 @@ const (
 	testKey  = "hskey-api-abcdef-s3cr3t"
 )
 
-// fakeHeadscale answers like headscale 0.29.8 with three nodes. Write calls
-// are recorded (see addWriteHandlers).
+// fakeHeadscale answers like headscale 0.30.0-alpha.1 with three nodes.
+// Write calls are recorded (see addWriteHandlers).
 func fakeHeadscale(t *testing.T) *fakeHS {
 	t.Helper()
 	now := time.Now().UTC()
 	seen := now.Add(-3 * time.Hour).Format(time.RFC3339Nano)
 	soon := now.Add(5 * 24 * time.Hour).Format(time.RFC3339Nano)
+	anna := `{"user":{"id":"1","name":"anna","loginName":"anna","displayName":"","email":""},"tags":[]}`
 	nodes := `{"nodes":[
-	 {"id":"1","name":"anna-laptop","givenName":"anna-laptop","user":{"id":"1","name":"anna"},"ipAddresses":["100.64.0.1","fd7a:115c:a1e0::1"],"online":true,"expiry":"0001-01-01T00:00:00Z","lastSeen":null,"tags":[],"approvedRoutes":[],"availableRoutes":[],"subnetRoutes":[]},
-	 {"id":"2","name":"nas","givenName":"nas","user":{"id":"","name":""},"ipAddresses":["100.64.0.10"],"online":true,"expiry":null,"tags":["tag:server"],"approvedRoutes":["192.168.1.0/24"],"availableRoutes":["192.168.1.0/24","0.0.0.0/0","::/0"],"subnetRoutes":["192.168.1.0/24"]},
-	 {"id":"3","name":"office-pc","givenName":"office-pc","user":{"id":"1","name":"anna"},"ipAddresses":["100.64.0.3"],"online":false,"lastSeen":"` + seen + `","expiry":"` + soon + `","tags":[],"approvedRoutes":[],"availableRoutes":[],"subnetRoutes":[]}
+	 {"id":"1","name":"anna-laptop","hostname":"anna-laptop","owner":` + anna + `,"addresses":["100.64.0.1","fd7a:115c:a1e0::1"],"connectedToControl":true,"expiry":null,"lastSeen":null,"enabledRoutes":[],"advertisedRoutes":[],"servingRoutes":[],"approved":true,"registerMethod":"cli"},
+	 {"id":"2","name":"nas","hostname":"nas","owner":{"user":null,"tags":["tag:server"]},"addresses":["100.64.0.10"],"connectedToControl":true,"expiry":null,"enabledRoutes":["192.168.1.0/24"],"advertisedRoutes":["0.0.0.0/0","192.168.1.0/24","::/0"],"servingRoutes":["192.168.1.0/24"],"approved":true,"registerMethod":"authKey"},
+	 {"id":"3","name":"office-pc","hostname":"office-pc","owner":` + anna + `,"addresses":["100.64.0.3"],"connectedToControl":false,"lastSeen":"` + seen + `","expiry":"` + soon + `","enabledRoutes":[],"advertisedRoutes":[],"servingRoutes":[],"approved":true,"registerMethod":"cli"}
 	]}`
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"status":"pass"}`)
 	})
 	mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"version":"v0.29.8","commit":"5aeae67"}`)
+		_, _ = io.WriteString(w, `{"version":"v0.30.0-alpha.1","commit":"332a37e"}`)
 	})
 	auth := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") != "Bearer "+testKey {
-				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				problem(w, http.StatusUnauthorized, "unauthorized", "Send a valid API key or access token as Authorization: Bearer.", "")
 				return
 			}
 			h(w, r)
 		}
 	}
-	mux.HandleFunc("GET /api/v1/node", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/headscale/v0/nodes", auth(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, nodes)
 	}))
-	mux.HandleFunc("GET /api/v1/apikey", auth(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"apiKeys":[{"id":"1","prefix":"hskey-api-abcdef-***","expiration":"`+soon+`"}]}`)
+	mux.HandleFunc("GET /api/headscale/v0/me", auth(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"principal":{"kind":"apiKey"},"credential":{"kind":"apiKey","id":"1","prefix":"abcdef","expiry":"`+soon+`"}}`)
+	}))
+	mux.HandleFunc("GET /api/headscale/v0/api-keys/1", auth(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"id":"1","prefix":"abcdef","state":"valid","expiry":"`+soon+`","created":null}`)
 	}))
 	f := &fakeHS{}
 	addWriteHandlers(mux, f, auth)
@@ -339,7 +343,7 @@ func TestMachinesAndFilter(t *testing.T) {
 	for _, want := range []string{
 		"anna-laptop", "office-pc", "tag:server", "100.64.0.10", "fd7a:115c:a1e0::1",
 		"3 machines · 2 online", "Last seen 3 hours ago", "in 4 days", "never",
-		"exit node", "API key expires in 4 days", "headscale v0.29.8 · live", `sse-connect="/events"`,
+		"exit node", "API key expires in 4 days", "headscale v0.30.0-alpha.1 · live", `sse-connect="/events"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/machines lacks %q", want)
@@ -414,7 +418,7 @@ func TestFirstSSEEvent(t *testing.T) {
 		t.Fatalf("Content-Type = %q", ct)
 	}
 	body := w.Body.String()
-	if !strings.HasPrefix(body, "event: status\ndata: ") || !strings.Contains(body, "headscale v0.29.8") {
+	if !strings.HasPrefix(body, "event: status\ndata: ") || !strings.Contains(body, "headscale v0.30.0-alpha.1") {
 		t.Errorf("first event:\n%s", body)
 	}
 	if !strings.Contains(body, "\n\nevent: machines\ndata: ") {

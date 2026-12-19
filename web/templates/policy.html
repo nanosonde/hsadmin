@@ -11,7 +11,7 @@
 {{template "draft-bar" .DraftBar}}
 
 {{- if .FileMode}}
-<div class="alert alert-warning">{{th "headscale reads this policy from a file (<span class=\"mono\">policy.mode: file</span>), so it can be checked here but not saved. To edit it here, set <span class=\"mono\">policy.mode: database</span> in headscale's configuration and import the file once with <span class=\"mono\">headscale policy set -f &lt;file&gt;</span>. On a headscale-os appliance, <span class=\"mono\">headscale-os-policy-to-db</span> does both."}}</div>
+<div class="alert alert-warning">{{th "headscale reads this policy from a file (<span class=\"mono\">policy.mode: file</span>), so it can be checked here but not saved. To edit it here, set <span class=\"mono\">policy.mode: database</span> in headscale's configuration and import the file once with <span class=\"mono\">headscale policy set &lt;file&gt;</span>. On a headscale-os appliance, <span class=\"mono\">headscale-os-policy-to-db</span> does both."}}</div>
 {{- end}}
 {{- if and .NoPolicy (not .Draft)}}
 <div class="alert alert-info">{{t "headscale has no policy yet, so its default applies: every machine may reach every other. Write a policy below, review it and save it."}}</div>

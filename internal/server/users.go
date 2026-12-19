@@ -50,13 +50,13 @@ func (s *Server) userRows(users []headscale.User, snap live.Snapshot, l i18n.Lan
 	rows := make([]userRow, 0, len(users))
 	for _, u := range users {
 		row := userRow{ID: u.ID, Name: u.Name, DisplayName: u.DisplayName, Email: u.Email}
-		if !u.CreatedAt.IsZero() {
-			row.Created = l.Date(u.CreatedAt)
+		if !u.Created.IsZero() {
+			row.Created = l.Date(u.Created)
 		}
 		for _, n := range snap.Nodes {
-			if n.User.ID == u.ID && len(n.Tags) == 0 {
+			if !n.Tagged() && n.User().ID == u.ID {
 				row.Machines++
-				if n.Online {
+				if n.ConnectedToControl {
 					row.Online++
 				}
 			}
@@ -173,7 +173,7 @@ func (s *Server) loadUser(r *http.Request, c *headscale.Client, id string) (user
 			v.Uses -= len(v.Groups) // places other than group memberships
 		}
 		for _, m := range s.machinesView(snap, filter{}, s.lang(r)).Rows {
-			if n, _ := findNode(snap, m.ID); n.User.ID == id && len(n.Tags) == 0 {
+			if n, _ := findNode(snap, m.ID); !n.Tagged() && n.User().ID == id {
 				v.Machines = append(v.Machines, m)
 			}
 		}

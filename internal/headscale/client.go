@@ -1,5 +1,6 @@
-// Package headscale is a small client for headscale's v1 REST API.
-// It supports one headscale release series; see SupportedSeries.
+// Package headscale is a small client for headscale's own API,
+// /api/headscale/v0. That API may change in any minor release, so a build
+// supports one headscale release series; see SupportedSeries.
 package headscale
 
 import (
@@ -7,11 +8,13 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,10 +25,21 @@ import (
 // ErrUnauthorized means headscale rejected the API key.
 var ErrUnauthorized = i18n.Errorf("headscale rejected the API key (wrong, expired or deleted)")
 
-// StatusError is a non-2xx answer from headscale.
+// StatusError is a non-2xx answer from headscale. headscale answers with
+// an RFC 9457 problem (application/problem+json); ProblemCode is its stable
+// code, such as "name_taken", and Message is its readable text.
 type StatusError struct {
-	Code    int
+	Code        int
+	ProblemCode string
+	// Object is the kind of resource a problem is about, such as "node".
+	Object  string
 	Message string
+	// Fields names the refused fields of an invalid_field problem, such as
+	// "body.name".
+	Fields []string
+	// Lines are the policy lines (from 1) that a policy_invalid problem
+	// names, in order.
+	Lines []int
 }
 
 func (e *StatusError) Error() string { return e.In(i18n.EN) }
@@ -36,6 +50,12 @@ func (e *StatusError) In(l i18n.Lang) string {
 		return l.T("headscale answered %d: %s", e.Code, e.Message)
 	}
 	return l.T("headscale answered %d %s", e.Code, http.StatusText(e.Code))
+}
+
+// Is reports whether err is a problem with this code.
+func Is(err error, problemCode string) bool {
+	var se *StatusError
+	return errors.As(err, &se) && se.ProblemCode == problemCode
 }
 
 // Client talks to one headscale server.
@@ -90,56 +110,125 @@ func (c *Client) Version(ctx context.Context) (Version, error) {
 
 // Nodes lists all machines.
 func (c *Client) Nodes(ctx context.Context) ([]Node, error) {
-	var out nodesResponse
-	err := c.get(ctx, "/api/v1/node", true, &out)
-	return out.Nodes, err
+	return list[Node](ctx, c, "nodes", "nodes")
 }
 
 // Users lists all users.
 func (c *Client) Users(ctx context.Context) ([]User, error) {
-	var out usersResponse
-	err := c.get(ctx, "/api/v1/user", true, &out)
-	return out.Users, err
+	return list[User](ctx, c, "users", "users")
 }
 
-// APIKeys lists the management API keys (prefixes only).
-func (c *Client) APIKeys(ctx context.Context) ([]APIKey, error) {
-	var out apiKeysResponse
-	err := c.get(ctx, "/api/v1/apikey", true, &out)
-	return out.APIKeys, err
+// CurrentAPIKey returns the API key the client authenticates with
+// (GET /me, then the key itself for its creation time).
+func (c *Client) CurrentAPIKey(ctx context.Context) (APIKey, error) {
+	var me struct {
+		Credential struct {
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
+		} `json:"credential"`
+	}
+	var k APIKey
+	if err := c.call(ctx, http.MethodGet, []string{"me"}, nil, nil, &me); err != nil {
+		return k, err
+	}
+	if me.Credential.Kind != "apiKey" {
+		return k, fmt.Errorf("headscale says the credential is %q, not an API key", me.Credential.Kind)
+	}
+	if err := checkID(me.Credential.ID); err != nil {
+		return k, err
+	}
+	err := c.call(ctx, http.MethodGet, []string{"api-keys", me.Credential.ID}, nil, nil, &k)
+	return k, err
+}
+
+// pageSize is the largest page headscale serves.
+const pageSize = "1000"
+
+// maxPages bounds a list walk, against a server that never ends it.
+const maxPages = 1000
+
+// list walks the paged collection at path, whose rows are in field
+// ("auth-keys" → {"authKeys":[…],"nextPageToken":…}).
+func list[T any](ctx context.Context, c *Client, path, field string) ([]T, error) {
+	all := []T{}
+	q := url.Values{"pageSize": {pageSize}}
+	for range maxPages {
+		var page map[string]json.RawMessage
+		if err := c.call(ctx, http.MethodGet, []string{path}, q, nil, &page); err != nil {
+			return nil, err
+		}
+		var rows []T
+		raw, ok := page[field]
+		if !ok {
+			return nil, i18n.Errorf("unexpected answer from headscale %s %s: %v", http.MethodGet, path, "no "+field)
+		}
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			return nil, &i18n.Error{Msg: "unexpected answer from headscale %s %s: %v", Args: []any{http.MethodGet, path, err}, Wrap: err}
+		}
+		all = append(all, rows...)
+		var next string
+		if raw, ok := page["nextPageToken"]; ok {
+			if err := json.Unmarshal(raw, &next); err != nil {
+				return nil, &i18n.Error{Msg: "unexpected answer from headscale %s %s: %v", Args: []any{http.MethodGet, path, err}, Wrap: err}
+			}
+		}
+		if next == "" {
+			return all, nil
+		}
+		q.Set("pageToken", next)
+	}
+	return nil, fmt.Errorf("headscale's list of %s did not end after %d pages", path, maxPages)
 }
 
 func (c *Client) get(ctx context.Context, path string, auth bool, out any) error {
 	return c.do(ctx, http.MethodGet, c.base.JoinPath(path), auth, nil, out)
 }
 
+// apiPath is where headscale serves its own API.
+var apiPath = []string{"api", "headscale", "v0"}
+
 // call sends an authenticated request to an API endpoint built from segs
-// (e.g. "node", id, "rename", name) with optional query and JSON body.
+// (e.g. "nodes", id, "tags") with optional query and JSON body.
 func (c *Client) call(ctx context.Context, method string, segs []string, query url.Values, in, out any) error {
+	_, err := c.callHeader(ctx, method, segs, query, nil, in, out)
+	return err
+}
+
+// callHeader is call with request headers (pairs of name and value); it
+// returns the answer's headers.
+func (c *Client) callHeader(ctx context.Context, method string, segs []string, query url.Values, hdr []string, in, out any) (http.Header, error) {
 	for _, s := range segs {
 		if s == "" || strings.ContainsAny(s, "/?#") {
-			return fmt.Errorf("invalid path element %q", s)
+			return nil, fmt.Errorf("invalid path element %q", s)
 		}
 	}
-	u := c.base.JoinPath(append([]string{"api", "v1"}, segs...)...)
+	u := c.base.JoinPath(append(slices.Clone(apiPath), segs...)...)
 	if len(query) > 0 {
 		u.RawQuery = query.Encode()
 	}
-	return c.do(ctx, method, u, true, in, out)
+	return c.doHeader(ctx, method, u, true, hdr, in, out)
 }
 
 func (c *Client) do(ctx context.Context, method string, u *url.URL, auth bool, in, out any) error {
+	_, err := c.doHeader(ctx, method, u, auth, nil, in, out)
+	return err
+}
+
+func (c *Client) doHeader(ctx context.Context, method string, u *url.URL, auth bool, hdr []string, in, out any) (http.Header, error) {
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "hsadmin")
@@ -151,39 +240,127 @@ func (c *Client) do(ctx context.Context, method string, u *url.URL, auth bool, i
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return &i18n.Error{Msg: "cannot reach headscale at %s: %v", Args: []any{c.base.Host, err}, Wrap: err}
+		return nil, &i18n.Error{Msg: "cannot reach headscale at %s: %v", Args: []any{c.base.Host, err}, Wrap: err}
 	}
 	defer resp.Body.Close()
 	rb := io.LimitReader(resp.Body, 32<<20)
 
 	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+	case resp.StatusCode == http.StatusUnauthorized:
 		_, _ = io.Copy(io.Discard, rb)
-		return ErrUnauthorized
+		return resp.Header, ErrUnauthorized
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
-		return &StatusError{Code: resp.StatusCode, Message: errorMessage(rb)}
+		return resp.Header, problem(resp.StatusCode, rb)
 	}
-	if out == nil {
+	if out == nil || resp.StatusCode == http.StatusNoContent {
 		_, _ = io.Copy(io.Discard, rb)
-		return nil
+		return resp.Header, nil
 	}
 	if err := json.NewDecoder(rb).Decode(out); err != nil {
-		return &i18n.Error{Msg: "unexpected answer from headscale %s %s: %v", Args: []any{method, u.Path, err}, Wrap: err}
+		return resp.Header, &i18n.Error{Msg: "unexpected answer from headscale %s %s: %v", Args: []any{method, u.Path, err}, Wrap: err}
 	}
-	return nil
+	return resp.Header, nil
 }
 
-// errorMessage extracts the message from a grpc-gateway error body
-// ({"code":..,"message":".."}), falling back to the raw text.
-func errorMessage(r io.Reader) string {
-	data, _ := io.ReadAll(io.LimitReader(r, 4096))
-	var e struct {
-		Message string `json:"message"`
+// maxListed bounds how many field or policy errors go into a message.
+const maxListed = 5
+
+// problem reads an RFC 9457 problem body into a StatusError. Its message is
+// headscale's detail, followed by the refused fields or the policy's
+// problems ("line 4, column 2: …"), so a person can act on it. A body that is
+// not a problem is kept as text.
+func problem(code int, r io.Reader) *StatusError {
+	data, _ := io.ReadAll(io.LimitReader(r, 64<<10))
+	se := &StatusError{Code: code}
+	var p struct {
+		Code   string `json:"code"`
+		Detail string `json:"detail"`
+		Object *struct {
+			Kind string `json:"kind"`
+		} `json:"object"`
+		Errors []struct {
+			Location string `json:"location"`
+			Message  string `json:"message"`
+		} `json:"errors"`
+		Details struct {
+			PolicyErrors []struct {
+				Message string `json:"message"`
+				Line    *int   `json:"line"`
+				Column  *int   `json:"column"`
+			} `json:"policyErrors"`
+			FailedTests []struct {
+				Src  string `json:"src"`
+				Dst  string `json:"dst"`
+				User string `json:"user"`
+				Want string `json:"want"`
+				Got  string `json:"got"`
+				Line *int   `json:"line"`
+			} `json:"failedTests"`
+			Tags []string `json:"tags"`
+		} `json:"details"`
 	}
-	if json.Unmarshal(data, &e) == nil && e.Message != "" {
-		return e.Message
+	if json.Unmarshal(data, &p) != nil || (p.Code == "" && p.Detail == "") {
+		se.Message = strings.TrimSpace(string(data))
+		if len(se.Message) > 500 {
+			se.Message = se.Message[:500] + "…"
+		}
+		return se
 	}
-	return strings.TrimSpace(string(data))
+	se.ProblemCode = p.Code
+	if p.Object != nil {
+		se.Object = p.Object.Kind
+	}
+	var parts []string
+	for i, e := range p.Errors {
+		if e.Location == "" {
+			parts = append(parts, e.Message)
+			continue
+		}
+		se.Fields = append(se.Fields, e.Location)
+		if i < maxListed {
+			parts = append(parts, e.Location+" "+e.Message)
+		}
+	}
+	for i, e := range p.Details.PolicyErrors {
+		if e.Line != nil {
+			se.Lines = append(se.Lines, *e.Line)
+		}
+		if i >= maxListed {
+			continue
+		}
+		switch {
+		case e.Line != nil && e.Column != nil:
+			parts = append(parts, fmt.Sprintf("line %d, column %d: %s", *e.Line, *e.Column, e.Message))
+		case e.Line != nil:
+			parts = append(parts, fmt.Sprintf("line %d: %s", *e.Line, e.Message))
+		default:
+			parts = append(parts, e.Message)
+		}
+	}
+	for i, t := range p.Details.FailedTests {
+		if t.Line != nil {
+			se.Lines = append(se.Lines, *t.Line)
+		}
+		if i >= maxListed {
+			continue
+		}
+		where := ""
+		if t.Line != nil {
+			where = fmt.Sprintf("line %d: ", *t.Line)
+		}
+		parts = append(parts, fmt.Sprintf("%stest %s → %s expects %s, the policy gives %s", where, t.Src, t.Dst, t.Want, t.Got))
+	}
+	if len(p.Details.Tags) > 0 {
+		parts = append(parts, strings.Join(p.Details.Tags, ", "))
+	}
+	se.Message = p.Detail
+	if p.Code == "policy_invalid" && len(parts) > 0 {
+		// The detail only says that nothing changed.
+		se.Message = strings.Join(parts, "; ")
+	} else if len(parts) > 0 {
+		se.Message = strings.TrimSuffix(se.Message, ".") + ": " + strings.Join(parts, "; ")
+	}
+	return se
 }
 
 // NormalizeServerURL turns user input such as "hs.example.net" into a base URL.
@@ -208,7 +385,7 @@ func NormalizeServerURL(raw string) (*url.URL, error) {
 		return nil, i18n.Errorf("the address must not contain a user name, query or fragment")
 	}
 	if u.Path != "" && u.Path != "/" {
-		return nil, i18n.Errorf("enter the server's base address only, without a path such as /api/v1")
+		return nil, i18n.Errorf("enter the server's base address only, without a path such as /api")
 	}
 	switch u.Scheme {
 	case "https":
@@ -236,7 +413,7 @@ func IsLoopbackHost(host string) bool {
 
 // SupportedSeries is the headscale release series this build supports.
 // The release workflow reads it from this line; keep the format.
-const SupportedSeries = "0.29"
+const SupportedSeries = "0.30"
 
 // CheckSupported returns an error unless v is a headscale release this
 // version of hsadmin supports (SupportedSeries).
@@ -250,9 +427,9 @@ func CheckSupported(v Version) error {
 		return nil
 	}
 	if major < wantMajor || (major == wantMajor && minor < wantMinor) {
-		return i18n.Errorf("headscale %s is too old: hsadmin needs %s.x", v.Version, SupportedSeries)
+		return i18n.Errorf("headscale %s is too old: this hsadmin needs %s.x (use an hsadmin release made for headscale 0.29)", v.Version, SupportedSeries)
 	}
-	return i18n.Errorf("headscale %s is not supported yet: this hsadmin supports %s.x (0.30 replaced the API)", v.Version, SupportedSeries)
+	return i18n.Errorf("headscale %s is not supported yet: this hsadmin supports %s.x (headscale's API may change in every minor release)", v.Version, SupportedSeries)
 }
 
 func majorMinor(s string) (int, int, bool) {

@@ -180,7 +180,7 @@ func (s *Server) serverPolicy(r *http.Request, c *headscale.Client) (p headscale
 	defer cancel()
 	p, err = c.Policy(ctx)
 	if errors.Is(err, headscale.ErrNoPolicy) {
-		return headscale.Policy{}, false, nil
+		return p, false, nil // its ETag guards the first save
 	}
 	return p, err == nil, err
 }
@@ -393,18 +393,33 @@ func (s *Server) handlePolicyAction(w http.ResponseWriter, r *http.Request) {
 		case exists && text == cur.Text:
 			redirectDone(w, r, "/policy", "nothing")
 		default:
-			s.savePolicy(w, r, c, v, cur, exists, fail)
+			s.savePolicy(w, r, c, v, cur, exists, fail, func() {
+				// Changed between our read and our write: review against
+				// the version that won.
+				if cur, exists, err = s.serverPolicy(r, c); err != nil {
+					fail(explain(l, err))
+					return
+				}
+				v.describe(cur, exists, l)
+				if v.Draft {
+					v.kept = draft.text
+				}
+				v.Base = ""
+				review(i18n.M("The policy was changed on the server after you opened it. The changes below are against the server's current version: check them, then save again."))
+			})
 		}
 	default:
 		fail(i18n.M("Unknown action."))
 	}
 }
 
-var errFileMode = &headscale.StatusError{Code: 500, Message: "update is disabled for modes other than 'database'"}
+var errFileMode = &headscale.StatusError{Code: http.StatusConflict, ProblemCode: "policy_read_only"}
 
 // savePolicy records the server's version in the history if it is new
 // there, saves text and records it too.
-func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, c *headscale.Client, v policyView, cur headscale.Policy, exists bool, fail func(string)) {
+// headscale refuses the write if the policy changed since cur was read;
+// then conflict is called and nothing is saved.
+func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, c *headscale.Client, v policyView, cur headscale.Policy, exists bool, fail func(string), conflict func()) {
 	l := s.lang(r)
 	server := s.configuredServer().String()
 	if exists {
@@ -420,7 +435,11 @@ func (s *Server) savePolicy(w http.ResponseWriter, r *http.Request, c *headscale
 	}
 	ctx, cancel := actionCtx(r)
 	defer cancel()
-	saved, err := c.SetPolicy(ctx, v.Text)
+	saved, err := c.SetPolicy(ctx, v.Text, cur.ETag)
+	if errors.Is(err, headscale.ErrPolicyChanged) {
+		conflict()
+		return
+	}
 	if err != nil {
 		fail(explainPolicy(l, err))
 		return
@@ -451,24 +470,21 @@ func explainPolicy(l i18n.Lang, err error) string {
 	if !errors.As(err, &se) {
 		return explain(l, err)
 	}
-	switch {
-	case strings.Contains(se.Message, "update is disabled for modes other than 'database'"):
-		return l.T("headscale reads the policy from a file (policy.mode: file), so it cannot be changed here. Set policy.mode: database in headscale's configuration and import the file once with: headscale policy set -f <file>. On a headscale-os appliance, headscale-os-policy-to-db does both.")
-	case strings.Contains(se.Message, "larger than max"):
+	switch se.ProblemCode {
+	case "policy_read_only":
+		return l.T("headscale reads the policy from a file (policy.mode: file), so it cannot be changed here. Set policy.mode: database in headscale's configuration and import the file once with: headscale policy set <file>. On a headscale-os appliance, headscale-os-policy-to-db does both.")
+	case "too_large":
 		return l.T("The policy is too large for headscale.")
-	case strings.Contains(se.Message, "parsing policy"):
-		msg := se.Message
-		for _, p := range []string{"setting policy: ", "parsing policy: ", "parsing policy from bytes: ", "parsing HuJSON: "} {
-			msg = strings.TrimPrefix(msg, p)
-		}
-		return l.T("headscale does not accept this policy: %s", msg)
+	case "policy_invalid":
+		return l.T("headscale does not accept this policy: %s", se.Message)
 	}
 	return explain(l, err)
 }
 
-var hujsonLine = regexp.MustCompile(`line (\d+), column \d+`)
+var hujsonLine = regexp.MustCompile(`\bline (\d+)\b`)
 
-// errorLine finds the line number in a HuJSON syntax error.
+// errorLine finds the first line number in headscale's policy problems
+// ("line 4, column 2: …").
 func errorLine(msg string) int {
 	m := hujsonLine.FindStringSubmatch(msg)
 	if m == nil {

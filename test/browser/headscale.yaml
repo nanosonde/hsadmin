@@ -1,8 +1,6 @@
 server_url: http://127.0.0.1:18080
 listen_addr: 127.0.0.1:18080
 metrics_listen_addr: 127.0.0.1:19090
-grpc_listen_addr: 127.0.0.1:50443
-grpc_allow_insecure: false
 noise:
   private_key_path: /tmp/hs/noise_private.key
 prefixes:
@@ -15,7 +13,6 @@ derp:
   urls: []
   paths:
     - /tmp/hs/derp.yaml
-  auto_update_enabled: false
 database:
   type: sqlite
   sqlite:

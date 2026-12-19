@@ -136,10 +136,10 @@ func newDiagramNames(p policy.Policy, st policyState) diagramNames {
 		}
 	}
 	for _, m := range st.snap.Nodes {
-		if len(m.Tags) == 0 && m.User.Name != "" {
-			n.machines[userRef(m.User.Name)]++
+		if len(m.Tags()) == 0 && m.User().Name != "" {
+			n.machines[userRef(m.User().Name)]++
 		}
-		for _, t := range m.Tags {
+		for _, t := range m.Tags() {
 			n.machines[t]++
 		}
 	}

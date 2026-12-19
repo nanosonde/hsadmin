@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       headscale_version:
-        description: headscale release the integration and browser tests run against (must be in the supported series)
+        description: headscale release the integration and browser tests run against (must be in the supported series; a pre-release only without publishing)
         type: string
-        default: 0.29.8
+        default: 0.30.0-alpha.1
       browser_check:
         description: Drive the built program with headless Chrome before publishing
         type: boolean
@@ -38,6 +38,7 @@ jobs:
       HS_VERSION: ${{ inputs.headscale_version }}
       # What the program shows: a release its version, a pre-release its commit.
       CHANNEL: ${{ inputs.prerelease && 'prerelease' || 'release' }}
+      PUBLISH: ${{ inputs.publish_release }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,10 +50,17 @@ jobs:
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLISH: ${{ inputs.publish_release }}
         run: |
           case "$HS_VERSION" in
-            *[!0-9.]*|"") echo "invalid headscale_version: $HS_VERSION" >&2; exit 1 ;;
+            *[!0-9A-Za-z.-]*|"") echo "invalid headscale_version: $HS_VERSION" >&2; exit 1 ;;
+          esac
+          # hsadmin is published only against a stable headscale release.
+          case "$HS_VERSION" in
+            *-*)
+              if [ "$PUBLISH" = true ]; then
+                echo "headscale $HS_VERSION is a pre-release: run with publish_release unticked" >&2
+                exit 1
+              fi ;;
           esac
           if [ "$CHANNEL" = release ]; then
             version="$(scripts/release-version.sh)"   # from the tag v1.2.3 on this commit

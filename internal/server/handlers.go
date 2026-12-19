@@ -167,13 +167,13 @@ func (s *Server) setupView(server string, l i18n.Lang) setupView {
 		v.HasKey = true
 	}
 	if k := s.poller.Snapshot().APIKey; k != nil && v.HasKey {
-		kv := &apiKeyView{Prefix: strings.TrimSuffix(k.Prefix, "***")}
+		kv := &apiKeyView{Prefix: k.Prefix}
 		now := s.now()
-		if k.Expiration == nil || k.Expiration.IsZero() {
+		if k.Expiry == nil || k.Expiry.IsZero() {
 			kv.In, kv.Class, kv.Advice = l.T("never expires"), "text-warning-emphasis", true
 		} else {
-			kv.Expires = l.DateTime(*k.Expiration)
-			left := k.Expiration.Sub(now)
+			kv.Expires = l.DateTime(*k.Expiry)
+			left := k.Expiry.Sub(now)
 			switch {
 			case left <= 0:
 				kv.In, kv.Class = l.T("expired"), "text-danger"
@@ -182,7 +182,7 @@ func (s *Server) setupView(server string, l i18n.Lang) setupView {
 			default:
 				kv.In = inDuration(l, left)
 			}
-			if k.CreatedAt != nil && k.Expiration.Sub(*k.CreatedAt) > maxKeyLife+24*time.Hour {
+			if k.Created != nil && k.Expiry.Sub(*k.Created) > maxKeyLife+24*time.Hour {
 				kv.Advice = true
 			}
 		}

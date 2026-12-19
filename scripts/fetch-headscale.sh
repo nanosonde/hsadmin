@@ -3,10 +3,10 @@
 # and verifies it against the release's checksums.txt.
 #
 # Usage: scripts/fetch-headscale.sh [version] [arch]
-#   Writes .cache/headscale/headscale (default version 0.29.8, arch amd64).
+#   Writes .cache/headscale/headscale (default version 0.30.0-alpha.1, arch amd64).
 set -eu
 
-VERSION="${1:-0.29.8}"
+VERSION="${1:-0.30.0-alpha.1}"
 ARCH="${2:-amd64}"
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$REPO_ROOT/.cache/headscale"

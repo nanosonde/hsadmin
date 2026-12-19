@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,6 +25,9 @@ type fakePolicy struct {
 	text   string
 	at     time.Time
 	puts   int
+	// beforePut, if set, runs once before the next PUT is applied, as
+	// another admin's change would land between our read and our write.
+	beforePut func()
 }
 
 // set changes the policy as another admin would.
@@ -42,23 +44,32 @@ func (f *fakeHS) policy() fakePolicy {
 	return f.pol
 }
 
-// addPolicyHandlers answers like headscale 0.29.8 (messages copied from it).
+// etag is the fake's ETag of the policy version p.
+func (p fakePolicy) etag() string {
+	return `"` + policyhistory.Hash(p.at.String() + p.text)[:16] + `"`
+}
+
+// addPolicyHandlers answers like headscale 0.30.0-alpha.1 (problems copied
+// from it).
 func addPolicyHandlers(mux *http.ServeMux, f *fakeHS, auth func(http.HandlerFunc) http.HandlerFunc) {
-	f.pol.at = time.Date(2026, 12, 5, 9, 0, 0, 123456789, time.UTC)
-	fail := func(w http.ResponseWriter, code int, msg string) {
-		w.WriteHeader(code)
-		b, _ := json.Marshal(map[string]any{"code": 2, "message": msg, "details": []string{}})
-		_, _ = w.Write(b)
-	}
-	// problem returns the parser's complaint about text, "" if none.
-	problem := func(text string) string {
+	f.pol.at = time.Date(2026, 12, 5, 9, 0, 0, 123456000, time.UTC)
+	// invalid writes headscale's problem with text, and reports whether
+	// there was one.
+	invalid := func(w http.ResponseWriter, text string) bool {
+		var msg, line, col string
 		switch {
+		case strings.TrimSpace(text) == "":
+			msg, line, col = `policy is empty, use \"{}\" to allow all`, "null", "null"
 		case strings.Contains(text, "{ not"):
-			return "parsing policy: parsing HuJSON: hujson: line 1, column 3: invalid literal: not"
+			msg, line, col = "invalid literal: not", "1", "3"
 		case strings.Contains(text, "group:x"):
-			return `parsing policy: group not defined in policy: "group:x"`
+			msg, line, col = `unknown group \"group:x\"`, "1", "36"
+		default:
+			return false
 		}
-		return ""
+		problem(w, 422, "policy_invalid", "The policy is not valid. Nothing was changed.", "", "[]",
+			`{"failedTestCount":0,"failedTests":[],"policyErrorCount":1,"policyErrors":[{"message":"`+msg+`","line":`+line+`,"column":`+col+`}],"testsNotRun":0}`)
+		return true
 	}
 	read := func(r *http.Request) string {
 		var in struct{ Policy string }
@@ -66,36 +77,45 @@ func addPolicyHandlers(mux *http.ServeMux, f *fakeHS, auth func(http.HandlerFunc
 		return in.Policy
 	}
 	reply := func(w http.ResponseWriter, p fakePolicy) {
-		out := map[string]any{"policy": p.text, "updatedAt": p.at.Format(time.RFC3339Nano)}
-		if p.file {
-			out["updatedAt"] = nil
+		out := map[string]any{"policy": "", "updated": nil, "mode": "database", "path": ""}
+		if p.exists {
+			out["policy"] = p.text
+			out["updated"] = p.at.Format(time.RFC3339Nano)
 		}
+		if p.file {
+			out["updated"], out["mode"], out["path"] = nil, "file", "/etc/headscale/policy.hujson"
+		}
+		w.Header().Set("ETag", p.etag())
 		b, _ := json.Marshal(out)
 		_, _ = w.Write(b)
 	}
-	mux.HandleFunc("GET /api/v1/policy", auth(func(w http.ResponseWriter, r *http.Request) {
-		p := f.policy()
-		if !p.exists {
-			fail(w, 500, "loading ACL from database: acl policy not found")
-			return
-		}
-		reply(w, p)
+	mux.HandleFunc("GET /api/headscale/v0/policy", auth(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, f.policy())
 	}))
-	mux.HandleFunc("POST /api/v1/policy/check", auth(func(w http.ResponseWriter, r *http.Request) {
-		if msg := problem(read(r)); msg != "" {
-			fail(w, 400, msg)
-			return
-		}
-		_, _ = io.WriteString(w, `{}`)
-	}))
-	mux.HandleFunc("PUT /api/v1/policy", auth(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /api/headscale/v0/policy", auth(func(w http.ResponseWriter, r *http.Request) {
 		text := read(r)
-		if f.policy().file {
-			fail(w, 500, "update is disabled for modes other than 'database'")
+		if r.URL.Query().Get("dryRun") == "true" {
+			if !invalid(w, text) {
+				reply(w, fakePolicy{exists: true, text: text})
+			}
 			return
 		}
-		if msg := problem(text); msg != "" {
-			fail(w, 500, "setting policy: "+msg)
+		f.mu.Lock()
+		hook := f.pol.beforePut
+		f.pol.beforePut = nil
+		f.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
+		if f.policy().file {
+			problem(w, 409, "policy_read_only", "The policy is read from a file; change the file.", "")
+			return
+		}
+		if m := r.Header.Get("If-Match"); m != "" && m != f.policy().etag() {
+			problem(w, 412, "precondition_failed", "The policy changed since its ETag was read; nothing was written. Read it again.", "")
+			return
+		}
+		if invalid(w, text) {
 			return
 		}
 		f.setPolicy(text)
@@ -246,6 +266,38 @@ func TestPolicyConflictAndRestore(t *testing.T) {
 	}
 }
 
+// A change that lands between our read and our write is caught by
+// headscale's If-Match: nothing is overwritten, and the review is shown
+// again against the version that won.
+func TestPolicyLostUpdate(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	e.connect(c)
+	e.hs.setPolicy(allowAll)
+
+	base, _ := fields(t, e.get(c, "/policy"))
+	mine := strings.Replace(allowAll, "everyone", "mine", 1)
+	_, reviewed := fields(t, e.post(c, "/policy", url.Values{"op": {"review"}, "policy": {mine}, "base": {base}}))
+	theirs := strings.Replace(allowAll, "everyone", "theirs", 1)
+	e.hs.mu.Lock()
+	e.hs.pol.beforePut = func() { e.hs.setPolicy(theirs) }
+	e.hs.mu.Unlock()
+
+	w := e.post(c, "/policy", url.Values{"op": {"save"}, "policy": {mine}, "base": {base}, "reviewed": {reviewed}})
+	checkPage(t, "lost update", w, http.StatusOK, "changed on the server after you opened it", `class="conflict"`, `<td class="diff-text">  // theirs</td>`)
+	if p := e.hs.policy(); p.text != theirs || p.puts != 0 {
+		t.Fatalf("server policy %q after %d puts: the other change was overwritten", p.text, p.puts)
+	}
+	newBase, reviewed := fields(t, w)
+	if newBase == base || reviewed == "" {
+		t.Fatalf("base %q reviewed %q after the lost update", newBase, reviewed)
+	}
+	checkRedirect(t, "save after lost update", e.post(c, "/policy", url.Values{"op": {"save"}, "policy": {mine}, "base": {newBase}, "reviewed": {reviewed}}), "/policy?done=policy-saved")
+	if p := e.hs.policy(); p.text != mine {
+		t.Fatalf("server policy %q", p.text)
+	}
+}
+
 func TestPolicyRefusals(t *testing.T) {
 	e := newEnv(t)
 	c := e.login()
@@ -257,10 +309,10 @@ func TestPolicyRefusals(t *testing.T) {
 	}
 
 	w := post("check", "{ not json")
-	checkPage(t, "syntax error", w, http.StatusOK, "headscale does not accept this policy: hujson: line 1, column 3", `data-error-line="1"`, "is-invalid")
+	checkPage(t, "syntax error", w, http.StatusOK, "headscale does not accept this policy: line 1, column 3: invalid literal: not", `data-error-line="1"`, "is-invalid")
 	checkPage(t, "check ok", post("check", allowAll+" "), http.StatusOK, "headscale accepts this policy. Nothing has been saved yet.")
 	w = post("review", `{"acls":[{"action":"accept","src":["group:x"],"dst":["*:*"]}]}`)
-	checkPage(t, "unknown group", w, http.StatusOK, `group not defined in policy: &#34;group:x&#34;`)
+	checkPage(t, "unknown group", w, http.StatusOK, `line 1, column 36: unknown group &#34;group:x&#34;`)
 	if strings.Contains(w.Body.String(), "Changes to save") {
 		t.Error("a refused policy offers saving")
 	}
