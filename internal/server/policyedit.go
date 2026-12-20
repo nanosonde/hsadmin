@@ -244,7 +244,7 @@ func (s *Server) loadPolicyState(r *http.Request, c *headscale.Client) (policySt
 	}
 	ctx, cancel := actionCtx(r)
 	defer cancel()
-	if st.users, err = c.Users(ctx); err != nil {
+	if st.users, err = s.users(ctx, c); err != nil {
 		return st, err
 	}
 	st.snap = s.poller.Snapshot()

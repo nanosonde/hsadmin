@@ -86,7 +86,7 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := actionCtx(r)
 	defer cancel()
-	users, err := c.Users(ctx)
+	users, err := s.users(ctx, c)
 	if err != nil {
 		s.renderUsers(w, r, usersView{}, "", explain(l, err))
 		return
@@ -110,7 +110,7 @@ func (s *Server) handleUsersAction(w http.ResponseWriter, r *http.Request) {
 		Email:       strings.TrimSpace(r.PostFormValue("email")),
 	}
 	fail := func(msg string) {
-		if users, err := c.Users(ctx); err == nil {
+		if users, err := s.users(ctx, c); err == nil {
 			v.Rows = s.userRows(users, s.poller.Snapshot(), l)
 		}
 		s.renderUsers(w, r, v, "", msg)
@@ -134,13 +134,14 @@ func (s *Server) handleUsersAction(w http.ResponseWriter, r *http.Request) {
 		fail(explain(l, err))
 		return
 	}
+	s.refreshed(ctx) // the user page reads the poller's list
 	redirectDone(w, r, "/users/"+u.ID, "user-created")
 }
 
 // loadUser returns the user's page data; Found is false if headscale does
-// not know the ID.
+// not know the ID (as of the poller's last list, see users).
 func (s *Server) loadUser(r *http.Request, c *headscale.Client, id string) (userView, error) {
-	users, err := c.Users(r.Context())
+	users, err := s.users(r.Context(), c)
 	if err != nil {
 		return userView{}, err
 	}
@@ -276,6 +277,7 @@ func (s *Server) handleUserAction(w http.ResponseWriter, r *http.Request) {
 			fail(explain(l, err))
 			return
 		}
+		s.refreshed(ctx)
 		redirectDone(w, r, "/users", "user-deleted")
 	default:
 		fail(i18n.M("Unknown action."))

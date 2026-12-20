@@ -12,16 +12,29 @@ import (
 )
 
 type fakeSource struct {
-	mu    sync.Mutex
-	nodes []headscale.Node
-	keys  []headscale.APIKey
-	err   error
+	mu          sync.Mutex
+	nodes       []headscale.Node
+	users       []headscale.User
+	preAuthKeys []headscale.PreAuthKey
+	keys        []headscale.APIKey
+	err         error
+	listErr     error
 }
 
 func (f *fakeSource) Nodes(context.Context) ([]headscale.Node, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]headscale.Node(nil), f.nodes...), f.err
+}
+func (f *fakeSource) Users(context.Context) ([]headscale.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]headscale.User(nil), f.users...), f.listErr
+}
+func (f *fakeSource) PreAuthKeys(context.Context) ([]headscale.PreAuthKey, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]headscale.PreAuthKey(nil), f.preAuthKeys...), nil
 }
 func (f *fakeSource) APIKeys(context.Context) ([]headscale.APIKey, error) { return f.keys, nil }
 func (f *fakeSource) Version(context.Context) (headscale.Version, error) {
@@ -137,7 +150,12 @@ func TestPollerDiff(t *testing.T) {
 // countingSource counts the requests a poller makes.
 type countingSource struct {
 	fakeSource
-	nodeCalls, keyCalls atomic.Int32
+	nodeCalls, keyCalls, userCalls atomic.Int32
+}
+
+func (c *countingSource) Users(ctx context.Context) ([]headscale.User, error) {
+	c.userCalls.Add(1)
+	return c.fakeSource.Users(ctx)
 }
 
 func (c *countingSource) Nodes(ctx context.Context) ([]headscale.Node, error) {
@@ -193,5 +211,69 @@ func TestFirstPollWithoutNodesNotifies(t *testing.T) {
 	p.Poll(context.Background())
 	if !pending(ch) {
 		t.Error("the first successful poll must notify, or the page stays locked")
+	}
+}
+
+func TestLists(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	src := &countingSource{fakeSource: fakeSource{
+		users:       []headscale.User{{ID: "1", Name: "anna"}},
+		preAuthKeys: []headscale.PreAuthKey{{ID: "5", Key: "hskey-auth-abc-***"}},
+	}}
+	p := New(5 * time.Second)
+	p.now = func() time.Time { return now }
+	p.SetSource(src)
+	ch, cancel := p.Subscribe()
+	defer cancel()
+	ctx := context.Background()
+
+	if !p.Snapshot().ListsAt.IsZero() {
+		t.Fatal("ListsAt set before the first poll")
+	}
+	p.Poll(ctx)
+	s := p.Snapshot()
+	if len(s.Users) != 1 || len(s.PreAuthKeys) != 1 || s.ListsAt != now {
+		t.Fatalf("lists not fetched: %+v %+v at %v", s.Users, s.PreAuthKeys, s.ListsAt)
+	}
+	pending(ch)
+
+	// Interval polls leave the lists alone until listsEvery has passed.
+	now = now.Add(11 * time.Second)
+	p.Fresh(ctx)
+	if n := src.userCalls.Load(); n != 1 {
+		t.Errorf("users fetched %d times within listsEvery, want once", n)
+	}
+	now = now.Add(listsEvery)
+	p.Fresh(ctx)
+	if n := src.userCalls.Load(); n != 2 || p.Snapshot().ListsAt != now {
+		t.Errorf("users fetched %d times after listsEvery, want twice", n)
+	}
+	if pending(ch) {
+		t.Error("unchanged lists must not notify")
+	}
+
+	// A forced poll fetches them at once; a change notifies.
+	src.mu.Lock()
+	src.users = append(src.users, headscale.User{ID: "2", Name: "bob"})
+	src.mu.Unlock()
+	now = now.Add(time.Second)
+	p.Poll(ctx)
+	if !pending(ch) || len(p.Snapshot().Users) != 2 {
+		t.Error("a new user must be fetched by Poll and notify")
+	}
+
+	// A failing list fails the poll and keeps the old lists.
+	src.mu.Lock()
+	src.listErr = errors.New("boom")
+	src.mu.Unlock()
+	p.Poll(ctx)
+	if s := p.Snapshot(); s.Err == nil || len(s.Users) != 2 {
+		t.Errorf("after list error: err=%v users=%d", s.Err, len(s.Users))
+	}
+
+	// A new source starts without lists.
+	p.SetSource(&fakeSource{})
+	if s := p.Snapshot(); !s.ListsAt.IsZero() || s.Users != nil {
+		t.Error("SetSource must drop the lists")
 	}
 }

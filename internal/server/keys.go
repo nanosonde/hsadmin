@@ -133,13 +133,10 @@ func (s *Server) renderKeys(w http.ResponseWriter, r *http.Request, v keysView, 
 	})
 }
 
-// loadKeys fetches keys and users; on error the view is empty.
+// loadKeys returns keys and users (see usersAndKeys); on error the view is
+// empty.
 func (s *Server) loadKeys(r *http.Request, c *headscale.Client, showAll bool) (keysView, error) {
-	keys, err := c.PreAuthKeys(r.Context())
-	if err != nil {
-		return keysView{}, err
-	}
-	users, err := c.Users(r.Context())
+	users, keys, err := s.usersAndKeys(r.Context(), c)
 	if err != nil {
 		return keysView{}, err
 	}
@@ -184,6 +181,7 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 			s.renderKeys(w, r, v, "", explain(l, err))
 			return
 		}
+		s.refreshed(ctx) // the list comes from the poller
 		redirectDone(w, r, "/keys", "key-"+op+"d")
 		return
 	case "create":
@@ -237,6 +235,7 @@ func (s *Server) handleKeysAction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Show the new key once, with a fresh list that contains it.
+	s.refreshed(ctx)
 	fresh, err := s.loadKeys(r, c, false)
 	if err == nil {
 		fresh.UserID, fresh.TagsInput, fresh.Reusable, fresh.Ephemeral = v.UserID, v.TagsInput, v.Reusable, v.Ephemeral

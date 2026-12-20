@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -18,6 +19,8 @@ type fakeHS struct {
 	mu    sync.Mutex
 	calls []string
 	pol   fakePolicy
+	// reads counts GETs of users and pre-auth keys.
+	reads atomic.Int32
 }
 
 // last returns the latest recorded call, "" if none.
@@ -92,6 +95,7 @@ func addWriteHandlers(mux *http.ServeMux, f *fakeHS, auth func(http.HandlerFunc)
 	})
 
 	mux.HandleFunc("GET /api/v1/user", auth(func(w http.ResponseWriter, r *http.Request) {
+		f.reads.Add(1)
 		_, _ = io.WriteString(w, `{"users":[
 		 {"id":"2","name":"bob","createdAt":"2026-11-01T10:00:00Z","displayName":"Bob B","email":"bob@example.net"},
 		 {"id":"1","name":"anna","createdAt":"2026-10-01T10:00:00Z","displayName":"","email":""}]}`)
@@ -115,6 +119,7 @@ func addWriteHandlers(mux *http.ServeMux, f *fakeHS, auth func(http.HandlerFunc)
 	})
 
 	mux.HandleFunc("GET /api/v1/preauthkey", auth(func(w http.ResponseWriter, r *http.Request) {
+		f.reads.Add(1)
 		_, _ = io.WriteString(w, `{"preAuthKeys":[
 		 {"id":"5","key":"hskey-auth-activeprefix-***","user":{"id":"1","name":"anna"},"reusable":true,"used":true,"expiration":"`+soon+`","createdAt":"2026-12-01T10:00:00Z","aclTags":[]},
 		 {"id":"6","key":"hskey-auth-oldprefix-***","user":null,"expiration":"`+past+`","createdAt":"2026-11-01T10:00:00Z","aclTags":["tag:server"]}]}`)
@@ -340,6 +345,26 @@ func TestUsers(t *testing.T) {
 		t.Error("create form lost its values after an error")
 	}
 	checkPage(t, "notice", e.get(c, "/users?done=user-deleted"), http.StatusOK, "User deleted.")
+}
+
+// Pages read users and keys from the poller: switching between them asks
+// headscale nothing (each request costs a slow key check there).
+func TestListsFromPoller(t *testing.T) {
+	e := newEnv(t)
+	c := e.login()
+	e.connect(c)
+	before := e.hs.reads.Load()
+	for _, page := range []string{"/users", "/keys", "/users/1", "/machines/register"} {
+		checkPage(t, page, e.get(c, page), http.StatusOK, "anna")
+	}
+	if n := e.hs.reads.Load() - before; n != 0 {
+		t.Errorf("pages fetched users or keys %d times", n)
+	}
+	// After a change the lists are fetched again, so the next page shows it.
+	checkRedirect(t, "expire", e.post(c, "/keys", url.Values{"op": {"expire"}, "id": {"5"}}), "/keys?done=key-expired")
+	if n := e.hs.reads.Load() - before; n != 2 {
+		t.Errorf("expire fetched the lists %d times, want once each", n)
+	}
 }
 
 func TestPreAuthKeys(t *testing.T) {
