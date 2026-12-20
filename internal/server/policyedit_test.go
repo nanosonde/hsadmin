@@ -44,7 +44,7 @@ func TestPolicyTabsEditReviewSave(t *testing.T) {
 	c := e.login()
 	checkRedirect(t, "before setup", e.get(c, "/policy/rules"), "/setup")
 	e.connect(c)
-	e.hs.setPolicy(familyPolicy)
+	e.setPolicy(familyPolicy)
 
 	w := e.get(c, "/policy/rules")
 	checkPage(t, "rules", w, http.StatusOK, `href="/policy/groups"`, `class="active" aria-current="page">Rules`, "admins everywhere",
@@ -155,7 +155,7 @@ func TestPolicyDraftStaleUndoAndDiscard(t *testing.T) {
 	e := newEnv(t)
 	c := e.login()
 	e.connect(c)
-	e.hs.setPolicy(familyPolicy)
+	e.setPolicy(familyPolicy)
 
 	r := rev(t, e.get(c, "/policy/hosts?edit=new"))
 	checkRedirect(t, "add host", e.post(c, "/policy/hosts", url.Values{"op": {"save"}, "rev": {r}, "name": {"nas"}, "addr": {"192.168.1.10/32"}}), "/policy/hosts?done=draft")
@@ -171,7 +171,7 @@ func TestPolicyDraftStaleUndoAndDiscard(t *testing.T) {
 
 	r = rev(t, e.get(c, "/policy/hosts?edit=new"))
 	checkRedirect(t, "add host", e.post(c, "/policy/hosts", url.Values{"op": {"save"}, "rev": {r}, "name": {"nas"}, "addr": {"192.168.1.10"}}), "/policy/hosts?done=draft")
-	e.hs.setPolicy(strings.Replace(familyPolicy, "the boss", "changed elsewhere", 1))
+	e.setPolicy(strings.Replace(familyPolicy, "the boss", "changed elsewhere", 1))
 	w = e.get(c, "/policy/hosts")
 	checkPage(t, "stale draft", w, http.StatusOK, "changed on the server after you started these changes")
 	w = e.get(c, "/policy?review=1")
@@ -199,10 +199,11 @@ func TestPolicyTabsFileModeAndWarnings(t *testing.T) {
 	checkPage(t, "orphan tag", e.get(c, "/policy/tags"), http.StatusOK, "Machines carry tags that have no owner here: tag:server")
 	e.s.setDraft(nil)
 
-	e.hs.setPolicy(familyPolicy + "\n")
+	e.setPolicy(familyPolicy + "\n")
 	e.hs.mu.Lock()
 	e.hs.pol.file = true
 	e.hs.mu.Unlock()
+	e.refresh() // as the poller would within listsEvery
 	w = e.get(c, "/policy/groups")
 	checkPage(t, "file mode", w, http.StatusOK, "can be shown but not changed here", "group:admins")
 	if strings.Contains(w.Body.String(), "New group") || strings.Contains(w.Body.String(), `value="delete"`) {
@@ -218,7 +219,7 @@ func TestPolicyOnMachineAndUserPages(t *testing.T) {
 	e.connect(c)
 	checkPage(t, "machine without policy", e.get(c, "/machines/1"), http.StatusOK)
 
-	e.hs.setPolicy(strings.Replace(familyPolicy, `{"tag:server": ["group:admins"]}`, `{"tag:server": ["group:admins"], "tag:web": ["anna@"]}`, 1))
+	e.setPolicy(strings.Replace(familyPolicy, `{"tag:server": ["group:admins"]}`, `{"tag:server": ["group:admins"], "tag:web": ["anna@"]}`, 1))
 	w := e.get(c, "/machines/2") // carries tag:server
 	checkPage(t, "machine tags", w, http.StatusOK, `data-value="tag:web"`)
 	if strings.Contains(w.Body.String(), `data-value="tag:server"`) {
@@ -259,6 +260,7 @@ func TestPolicyOnMachineAndUserPages(t *testing.T) {
 	e.hs.mu.Lock()
 	e.hs.pol.file = true
 	e.hs.mu.Unlock()
+	e.refresh() // as the poller would within listsEvery
 	w = e.post(c, "/users/1", url.Values{"op": {"rename"}, "name": {"hanna"}, "policy": {"1"}})
 	checkPage(t, "rename in file mode", w, http.StatusOK, "User renamed, but the policy could not be changed", "policy.mode: file")
 }

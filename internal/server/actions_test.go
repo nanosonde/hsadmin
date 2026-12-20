@@ -19,7 +19,7 @@ type fakeHS struct {
 	mu    sync.Mutex
 	calls []string
 	pol   fakePolicy
-	// reads counts GETs of users and pre-auth keys.
+	// reads counts GETs of users, pre-auth keys and the policy.
 	reads atomic.Int32
 }
 
@@ -347,22 +347,29 @@ func TestUsers(t *testing.T) {
 	checkPage(t, "notice", e.get(c, "/users?done=user-deleted"), http.StatusOK, "User deleted.")
 }
 
-// Pages read users and keys from the poller: switching between them asks
-// headscale nothing (each request costs a slow key check there).
+// Pages read users, keys and the policy from the poller: switching between
+// them asks headscale nothing (each request costs a slow key check there).
 func TestListsFromPoller(t *testing.T) {
 	e := newEnv(t)
 	c := e.login()
 	e.connect(c)
+	e.setPolicy(familyPolicy)
 	before := e.hs.reads.Load()
 	for _, page := range []string{"/users", "/keys", "/users/1", "/machines/register"} {
 		checkPage(t, page, e.get(c, page), http.StatusOK, "anna")
+	}
+	for page, want := range map[string]string{
+		"/policy": "group:admins", "/policy/rules": "group:admins", "/policy/groups": "group:admins",
+		"/policy/history": "Policy", "/machines/2": "tag:server",
+	} {
+		checkPage(t, page, e.get(c, page), http.StatusOK, want)
 	}
 	if n := e.hs.reads.Load() - before; n != 0 {
 		t.Errorf("pages fetched users or keys %d times", n)
 	}
 	// After a change the lists are fetched again, so the next page shows it.
 	checkRedirect(t, "expire", e.post(c, "/keys", url.Values{"op": {"expire"}, "id": {"5"}}), "/keys?done=key-expired")
-	if n := e.hs.reads.Load() - before; n != 2 {
+	if n := e.hs.reads.Load() - before; n != 3 {
 		t.Errorf("expire fetched the lists %d times, want once each", n)
 	}
 }

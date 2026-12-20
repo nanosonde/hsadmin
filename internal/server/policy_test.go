@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -35,6 +36,16 @@ func (f *fakeHS) setPolicy(text string) {
 	f.pol.exists, f.pol.text = true, text
 	f.pol.at = f.pol.at.Add(time.Second)
 }
+
+// setPolicy changes the policy as another admin would, and lets the
+// poller see it, as it does within listsEvery.
+func (e *testEnv) setPolicy(text string) {
+	e.hs.setPolicy(text)
+	e.refresh()
+}
+
+// refresh polls, as the poller does on its own after a while.
+func (e *testEnv) refresh() { e.poller.Poll(context.Background()) }
 
 func (f *fakeHS) policy() fakePolicy {
 	f.mu.Lock()
@@ -74,6 +85,7 @@ func addPolicyHandlers(mux *http.ServeMux, f *fakeHS, auth func(http.HandlerFunc
 		_, _ = w.Write(b)
 	}
 	mux.HandleFunc("GET /api/v1/policy", auth(func(w http.ResponseWriter, r *http.Request) {
+		f.reads.Add(1)
 		p := f.policy()
 		if !p.exists {
 			fail(w, 500, "loading ACL from database: acl policy not found")
@@ -180,7 +192,7 @@ func TestPolicyConflictAndRestore(t *testing.T) {
 	e := newEnv(t)
 	c := e.login()
 	e.connect(c)
-	e.hs.setPolicy(allowAll)
+	e.setPolicy(allowAll)
 
 	w := e.get(c, "/policy")
 	base, _ := fields(t, w)
@@ -191,7 +203,7 @@ func TestPolicyConflictAndRestore(t *testing.T) {
 
 	// Someone else saves meanwhile: the save is refused and re-reviewed.
 	theirs := strings.Replace(allowAll, "everyone", "theirs", 1)
-	e.hs.setPolicy(theirs)
+	e.setPolicy(theirs)
 	form := url.Values{"op": {"save"}, "policy": {mine}, "base": {base}, "reviewed": {reviewed}}
 	w = e.post(c, "/policy", form)
 	checkPage(t, "conflict", w, http.StatusOK, "changed on the server after you opened it", `class="conflict"`, `<td class="diff-text">  // theirs</td>`)
@@ -245,7 +257,7 @@ func TestPolicyRefusals(t *testing.T) {
 	e := newEnv(t)
 	c := e.login()
 	e.connect(c)
-	e.hs.setPolicy(allowAll)
+	e.setPolicy(allowAll)
 	base, _ := fields(t, e.get(c, "/policy"))
 	post := func(op, text string) *httptest.ResponseRecorder {
 		return e.post(c, "/policy", url.Values{"op": {op}, "policy": {text}, "base": {base}})
@@ -278,10 +290,11 @@ func TestPolicyFileMode(t *testing.T) {
 	e := newEnv(t)
 	c := e.login()
 	e.connect(c)
-	e.hs.setPolicy(allowAll)
+	e.setPolicy(allowAll)
 	e.hs.mu.Lock()
 	e.hs.pol.file = true
 	e.hs.mu.Unlock()
+	e.refresh() // as the poller would within listsEvery
 
 	w := e.get(c, "/policy")
 	checkPage(t, "file mode", w, http.StatusOK, "Read from a file on the server", "can be checked here but not saved", `<span class="mono">headscale-os-policy-to-db</span> does both`, `value="check"`)
@@ -321,7 +334,7 @@ func TestPolicyUnsavedMark(t *testing.T) {
 	e := newEnv(t)
 	c := e.login()
 	e.connect(c)
-	e.hs.setPolicy(allowAll)
+	e.setPolicy(allowAll)
 	const mark = `<form id="policy-form"`
 	dirty := func(w *httptest.ResponseRecorder) bool {
 		t.Helper()

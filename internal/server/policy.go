@@ -170,6 +170,16 @@ func countLines(s string) int {
 
 // serverPolicy reads the current policy. exists is false when headscale has
 // none yet.
+// cachedPolicy is serverPolicy from the poller's snapshot, for pages that
+// show the policy (see users). Changes use serverPolicy: they must compare
+// against what headscale holds now.
+func (s *Server) cachedPolicy(r *http.Request, c *headscale.Client) (headscale.Policy, bool, error) {
+	if snap := s.poller.Snapshot(); snap.Err == nil && !snap.ListsAt.IsZero() {
+		return snap.Policy, snap.HasPolicy, nil
+	}
+	return s.serverPolicy(r, c)
+}
+
 func (s *Server) serverPolicy(r *http.Request, c *headscale.Client) (p headscale.Policy, exists bool, err error) {
 	ctx, cancel := actionCtx(r)
 	defer cancel()
@@ -209,7 +219,7 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	p, exists, err := s.serverPolicy(r, c)
+	p, exists, err := s.cachedPolicy(r, c)
 	if err != nil {
 		s.renderPolicy(w, r, policyView{}, "", explain(l, err))
 		return
@@ -508,7 +518,7 @@ func (s *Server) handlePolicyHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	var v historyView
 	var errs []string
-	cur, exists, err := s.serverPolicy(r, c)
+	cur, exists, err := s.cachedPolicy(r, c)
 	if err != nil {
 		errs = append(errs, explain(l, err))
 	}
@@ -538,7 +548,7 @@ func (s *Server) handlePolicyVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := historyView{Found: true, Text: text}
-	cur, exists, err := s.serverPolicy(r, c)
+	cur, exists, err := s.cachedPolicy(r, c)
 	errMsg := ""
 	if err != nil {
 		errMsg = explain(l, err)

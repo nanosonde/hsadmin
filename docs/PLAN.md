@@ -177,9 +177,10 @@ Decided with the user on 2026-12-07 (password, key from env, optional TLS):
 - **Every request with an API key costs about 44 ms** (i9-13900H, 2026-12-20;
   `/health` without a key: about 1 ms): headscale checks the key with a slow
   hash each time. Much more on a NAS or a Pi. So pages don't fetch lists
-  themselves: the poller holds users and pre-auth keys next to the nodes
-  (fetched every 30 s and at once after a change made in hsadmin), and its
-  requests run side by side.
+  themselves: the poller holds users, pre-auth keys and the policy next to
+  the nodes (fetched every 30 s and at once after a change made in hsadmin),
+  and its requests run side by side. Changes (POST) still read the policy
+  live (`serverPolicy`), pages use `cachedPolicy`.
 - **IDs are JSON strings** ("1").
 - A node's `expiry` of `0001-01-01T00:00:00Z` means "never"; `lastSeen` may be
   `null`.

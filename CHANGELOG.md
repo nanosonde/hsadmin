@@ -18,11 +18,14 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 
 ### Changed
 
-- Switching between Users, Pre-auth keys and a user's page is instant: the
-  lists come from the background poll instead of a request to headscale
-  per page, each of which waits for headscale's slow API key check (up to a
-  second on slower hardware). Users and keys changed outside hsadmin show up
-  within 30 seconds; changes made in hsadmin show at once.
+- Switching between Users, Pre-auth keys, the Policy pages and a user's or
+  machine's page is instant: users, keys and the policy come from the
+  background poll instead of a request to headscale per page, each of which
+  waits for headscale's slow API key check (up to a second on slower
+  hardware). Changes made outside hsadmin show up within 30 seconds; changes
+  made in hsadmin show at once. Saving a policy still compares it with what
+  headscale holds at that moment, so an outside change is never
+  overwritten.
 - hsadmin asks headscale for changes only while a page is open in a browser,
   and for the API key list once an hour instead of on every poll. An idle
   container no longer fills headscale's log with GET requests.

@@ -19,6 +19,7 @@ type fakeSource struct {
 	keys        []headscale.APIKey
 	err         error
 	listErr     error
+	policy      *headscale.Policy // nil: none
 }
 
 func (f *fakeSource) Nodes(context.Context) ([]headscale.Node, error) {
@@ -35,6 +36,14 @@ func (f *fakeSource) PreAuthKeys(context.Context) ([]headscale.PreAuthKey, error
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]headscale.PreAuthKey(nil), f.preAuthKeys...), nil
+}
+func (f *fakeSource) Policy(context.Context) (headscale.Policy, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.policy == nil {
+		return headscale.Policy{}, headscale.ErrNoPolicy
+	}
+	return *f.policy, nil
 }
 func (f *fakeSource) APIKeys(context.Context) ([]headscale.APIKey, error) { return f.keys, nil }
 func (f *fakeSource) Version(context.Context) (headscale.Version, error) {
@@ -235,6 +244,9 @@ func TestLists(t *testing.T) {
 	if len(s.Users) != 1 || len(s.PreAuthKeys) != 1 || s.ListsAt != now {
 		t.Fatalf("lists not fetched: %+v %+v at %v", s.Users, s.PreAuthKeys, s.ListsAt)
 	}
+	if s.Err != nil || s.HasPolicy {
+		t.Fatalf("no policy must be a state, not an error: err=%v has=%v", s.Err, s.HasPolicy)
+	}
 	pending(ch)
 
 	// Interval polls leave the lists alone until listsEvery has passed.
@@ -260,6 +272,15 @@ func TestLists(t *testing.T) {
 	p.Poll(ctx)
 	if !pending(ch) || len(p.Snapshot().Users) != 2 {
 		t.Error("a new user must be fetched by Poll and notify")
+	}
+
+	// So is a policy saved elsewhere.
+	src.mu.Lock()
+	src.policy = &headscale.Policy{Text: `{"acls": []}`}
+	src.mu.Unlock()
+	p.Poll(ctx)
+	if s := p.Snapshot(); !pending(ch) || !s.HasPolicy || s.Policy.Text != `{"acls": []}` {
+		t.Errorf("a new policy must be fetched by Poll and notify: has=%v %q", s.HasPolicy, s.Policy.Text)
 	}
 
 	// A failing list fails the poll and keeps the old lists.
