@@ -432,3 +432,14 @@ button.entry:hover { border-color: var(--bs-border-color); }
 [data-bs-theme="dark"] .cm-s-default .cm-error { color: #ff7b72; }
 [data-bs-theme="dark"] .editor-panel .CodeMirror-focused { border-color: #3d6fb6; box-shadow: 0 0 0 .2rem rgba(61, 111, 182, .35); }
 [data-bs-theme="dark"] .app-nav a.active { background: #3a4047; }
+
+/* Placeholder page while a page loads its data (loading.html). It shows only
+   after a moment, so a fast answer does not flash grey boxes. */
+.page-loading { animation: page-loading-in .2s ease .15s both; }
+@keyframes page-loading-in { from { opacity: 0; } }
+.page-loading .panel .placeholder { display: block; margin-bottom: 10px; }
+.page-loading .panel .placeholder:last-child { margin-bottom: 0; }
+.loading-rows .placeholder { min-height: 1.5em; }
+@media (prefers-reduced-motion: reduce) {
+  .page-loading { animation: none; }
+}

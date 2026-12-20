@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"sort"
 	"strings"
 	"sync"
@@ -18,10 +17,6 @@ import (
 // Source is what the poller reads. *headscale.Client implements it.
 type Source interface {
 	Nodes(ctx context.Context) ([]headscale.Node, error)
-	Users(ctx context.Context) ([]headscale.User, error)
-	PreAuthKeys(ctx context.Context) ([]headscale.PreAuthKey, error)
-	// Policy returns headscale.ErrNoPolicy when there is none.
-	Policy(ctx context.Context) (headscale.Policy, error)
 	APIKeys(ctx context.Context) ([]headscale.APIKey, error)
 	Version(ctx context.Context) (headscale.Version, error)
 	APIKey() string
@@ -40,16 +35,6 @@ type Snapshot struct {
 	// Changed maps node IDs to when the poller last saw them change. Nodes
 	// present in the first poll have no entry.
 	Changed map[string]time.Time
-	// Users, PreAuthKeys and the saved Policy as headscale returns them
-	// (HasPolicy is false when there is none). They are fetched less often
-	// than nodes (see listsEvery) and at once after a change made here.
-	Users       []headscale.User
-	PreAuthKeys []headscale.PreAuthKey
-	Policy      headscale.Policy
-	HasPolicy   bool
-	// ListsAt is when Users, PreAuthKeys and Policy were last fetched; zero
-	// until the first success.
-	ListsAt time.Time
 	// APIKey is the listed entry of the key in use, if headscale lists it.
 	APIKey *headscale.APIKey
 	// FetchedAt is when nodes were last fetched successfully.
@@ -61,12 +46,6 @@ type Snapshot struct {
 // keysEvery is how often the API key list is fetched. It only feeds the
 // expiry warning, which counts in days.
 const keysEvery = time.Hour
-
-// listsEvery is how often the interval polls also fetch users, pre-auth
-// keys and the policy. headscale checks the API key with a slow hash on every request, so
-// each list costs real CPU there; hsadmin's own changes poll them at once,
-// so only changes made elsewhere (CLI, a device using a key) wait for this.
-const listsEvery = 30 * time.Second
 
 // freshWait bounds how long Fresh holds up a page.
 const freshWait = 3 * time.Second
@@ -87,13 +66,10 @@ type Poller struct {
 	snap   Snapshot
 	hashes map[string][32]byte
 	keyID  string
-	lists  [32]byte // hash of the last fetched users, pre-auth keys and policy
-	// polledAt is when the last poll ended, keysAt when the API keys and
-	// listsAt when users, pre-auth keys and policy were last fetched; all are zero
-	// for a new source.
+	// polledAt is when the last poll ended, keysAt when the API keys were
+	// last fetched; both are zero for a new source.
 	polledAt time.Time
 	keysAt   time.Time
-	listsAt  time.Time
 	subs     map[chan struct{}]struct{}
 	kick     chan struct{}
 }
@@ -116,8 +92,7 @@ func (p *Poller) SetSource(src Source) {
 	p.srcGen++
 	p.hashes = nil
 	p.keyID = ""
-	p.polledAt, p.keysAt, p.listsAt = time.Time{}, time.Time{}, time.Time{}
-	p.lists = [32]byte{}
+	p.polledAt, p.keysAt = time.Time{}, time.Time{}
 	p.snap = Snapshot{Gen: p.snap.Gen + 1, Configured: src != nil}
 	p.notifyLocked()
 	p.mu.Unlock()
@@ -214,21 +189,17 @@ func (p *Poller) Run(ctx context.Context) {
 	}
 }
 
-// Poll fetches once, users, pre-auth keys and policy included, and updates the
-// snapshot. It is safe to call while Run is polling; concurrent polls run one
-// after the other.
+// Poll fetches once and updates the snapshot. It is safe to call while Run
+// is polling; concurrent polls run one after the other.
 func (p *Poller) Poll(ctx context.Context) { p.poll(ctx, -1) }
 
-// poll is Poll, unless another poll ended within the last age. With age >= 0
-// it fetches users, pre-auth keys and policy only when they are older than
-// listsEvery.
+// poll is Poll, unless another poll ended within the last age.
 func (p *Poller) poll(ctx context.Context, age time.Duration) {
 	p.pollMu.Lock()
 	defer p.pollMu.Unlock()
 	p.mu.Lock()
 	src, gen, version, key := p.src, p.srcGen, p.snap.Version, p.snap.APIKey
 	needKeys := p.now().Sub(p.keysAt) >= keysEvery
-	needLists := age < 0 || p.now().Sub(p.listsAt) >= listsEvery
 	skip := src == nil || (age >= 0 && !p.staleLocked(age))
 	p.mu.Unlock()
 	if skip {
@@ -248,33 +219,8 @@ func (p *Poller) poll(ctx context.Context, age time.Duration) {
 			}
 		}
 	}
-	var users []headscale.User
-	var preAuthKeys []headscale.PreAuthKey
-	var pol headscale.Policy
-	hasPolicy := false
 	if err == nil {
-		// Side by side: each request waits for headscale's key check.
-		var wg sync.WaitGroup
-		var uerr, kerr, perr error
-		if needLists {
-			wg.Go(func() { users, uerr = src.Users(ctx) })
-			wg.Go(func() { preAuthKeys, kerr = src.PreAuthKeys(ctx) })
-			wg.Go(func() {
-				pol, perr = src.Policy(ctx)
-				hasPolicy = perr == nil
-				if errors.Is(perr, headscale.ErrNoPolicy) {
-					perr = nil
-				}
-			})
-		}
 		nodes, err = src.Nodes(ctx)
-		wg.Wait()
-		// The first error only: the status bar shows one, translated.
-		for _, e := range []error{uerr, kerr, perr} {
-			if err == nil {
-				err = e
-			}
-		}
 	}
 	gotKeys := false
 	if err == nil && needKeys {
@@ -309,30 +255,7 @@ func (p *Poller) poll(ctx context.Context, age time.Duration) {
 		return
 	}
 	p.snap.Version = version
-	if needLists {
-		p.listsAt = p.polledAt
-		p.applyLists(users, preAuthKeys, pol, hasPolicy)
-	}
 	p.apply(nodes, key)
-}
-
-// applyLists stores users, pre-auth keys and policy, counting a change as
-// one for Gen (the machine rows show user names). p.mu must be held.
-func (p *Poller) applyLists(users []headscale.User, keys []headscale.PreAuthKey, pol headscale.Policy, hasPolicy bool) {
-	data, _ := json.Marshal(struct {
-		U []headscale.User
-		K []headscale.PreAuthKey
-		P headscale.Policy
-		H bool
-	}{users, keys, pol, hasPolicy})
-	h := sha256.Sum256(data)
-	if h != p.lists || p.snap.ListsAt.IsZero() {
-		p.lists = h
-		p.snap.Gen++
-		p.notifyLocked()
-	}
-	p.snap.Users, p.snap.PreAuthKeys, p.snap.ListsAt = users, keys, p.listsAt
-	p.snap.Policy, p.snap.HasPolicy = pol, hasPolicy
 }
 
 // apply merges a successful fetch into the snapshot. p.mu must be held.

@@ -320,7 +320,7 @@ func (s *Server) handleRegisterForm(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := actionCtx(r)
 	defer cancel()
-	users, err := s.users(ctx, c)
+	users, err := c.Users(ctx)
 	v := registerView{Users: users, User: r.URL.Query().Get("user")}
 	msg := ""
 	if err != nil {
@@ -338,7 +338,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	readForm(w, r)
 	ctx, cancel := actionCtx(r)
 	defer cancel()
-	users, uerr := s.users(ctx, c)
+	users, uerr := c.Users(ctx)
 	v := registerView{Users: users, Input: strings.TrimSpace(r.PostFormValue("link")), User: r.PostFormValue("user")}
 	if uerr != nil {
 		s.renderRegister(w, r, v, explain(l, uerr))

@@ -6,9 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/nanosonde/hsadmin/internal/headscale"
@@ -83,33 +81,6 @@ func actionCtx(r *http.Request) (context.Context, context.CancelFunc) {
 // refreshed polls at once, so the page the browser is sent to next shows
 // the change.
 func (s *Server) refreshed(ctx context.Context) { s.poller.Poll(ctx) }
-
-// users returns headscale's users from the poller's snapshot, so a page
-// needs no request of its own (each costs a slow key check on headscale).
-// Without a usable snapshot it asks headscale.
-func (s *Server) users(ctx context.Context, c *headscale.Client) ([]headscale.User, error) {
-	if snap := s.poller.Snapshot(); snap.Err == nil && !snap.ListsAt.IsZero() {
-		return slices.Clone(snap.Users), nil
-	}
-	return c.Users(ctx)
-}
-
-// usersAndKeys is users with the pre-auth keys.
-func (s *Server) usersAndKeys(ctx context.Context, c *headscale.Client) ([]headscale.User, []headscale.PreAuthKey, error) {
-	if snap := s.poller.Snapshot(); snap.Err == nil && !snap.ListsAt.IsZero() {
-		return slices.Clone(snap.Users), slices.Clone(snap.PreAuthKeys), nil
-	}
-	var users []headscale.User
-	var uerr error
-	var wg sync.WaitGroup
-	wg.Go(func() { users, uerr = c.Users(ctx) })
-	keys, err := c.PreAuthKeys(ctx)
-	wg.Wait()
-	if err == nil {
-		err = uerr
-	}
-	return users, keys, err
-}
 
 func readForm(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)

@@ -197,23 +197,23 @@ func New(o Options) (*Server, error) {
 	mux.HandleFunc("POST /settings", s.handleSettings)
 	mux.HandleFunc("GET /machines", s.handleMachines)
 	mux.HandleFunc("GET /machines/rows", s.handleMachineRows)
-	mux.HandleFunc("GET /machines/register", s.handleRegisterForm)
+	mux.HandleFunc("GET /machines/register", s.deferred("machines", i18n.M("Add a device"), s.handleRegisterForm))
 	mux.HandleFunc("POST /machines/register", s.handleRegister)
-	mux.HandleFunc("GET /machines/{id}", s.handleMachine)
+	mux.HandleFunc("GET /machines/{id}", s.deferred("machines", i18n.M("Machine"), s.handleMachine))
 	mux.HandleFunc("GET /machines/{id}/overview", s.handleMachineOverview)
 	mux.HandleFunc("POST /machines/{id}", s.handleMachineAction)
-	mux.HandleFunc("GET /users", s.handleUsers)
+	mux.HandleFunc("GET /users", s.deferred("users", i18n.M("Users"), s.handleUsers))
 	mux.HandleFunc("POST /users", s.handleUsersAction)
-	mux.HandleFunc("GET /users/{id}", s.handleUser)
+	mux.HandleFunc("GET /users/{id}", s.deferred("users", i18n.M("User"), s.handleUser))
 	mux.HandleFunc("POST /users/{id}", s.handleUserAction)
-	mux.HandleFunc("GET /keys", s.handleKeys)
+	mux.HandleFunc("GET /keys", s.deferred("keys", i18n.M("Pre-auth keys"), s.handleKeys))
 	mux.HandleFunc("POST /keys", s.handleKeysAction)
-	mux.HandleFunc("GET /policy", s.handlePolicy)
+	mux.HandleFunc("GET /policy", s.deferred("policy", i18n.M("Policy"), s.handlePolicy))
 	mux.HandleFunc("POST /policy", s.handlePolicyAction)
-	mux.HandleFunc("GET /policy/history", s.handlePolicyHistory)
-	mux.HandleFunc("GET /policy/history/{id}", s.handlePolicyVersion)
+	mux.HandleFunc("GET /policy/history", s.deferred("policy", i18n.M("Policy history"), s.handlePolicyHistory))
+	mux.HandleFunc("GET /policy/history/{id}", s.deferred("policy", i18n.M("Policy history"), s.handlePolicyVersion))
 	mux.HandleFunc("POST /policy/draft", s.handleDraft)
-	mux.HandleFunc("GET /policy/{tab}", s.handlePolicyTab)
+	mux.HandleFunc("GET /policy/{tab}", s.deferred("policy", i18n.M("Policy"), s.handlePolicyTab))
 	mux.HandleFunc("POST /policy/{tab}", s.handlePolicyTabAction)
 	mux.HandleFunc("GET /events", s.handleEvents)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -295,7 +295,7 @@ func (s *Server) parseTemplates() error {
 		s.partials[l] = base
 		s.pages[l] = map[string]*template.Template{}
 		for _, p := range []string{"machines", "machine", "register", "users", "user", "keys", "policy", "policy-history", "policy-version",
-			"policy-rules", "policy-groups", "policy-tags", "policy-hosts", "policy-ssh", "policy-approvers", "setup", "message", "login", "password"} {
+			"policy-rules", "policy-groups", "policy-tags", "policy-hosts", "policy-ssh", "policy-approvers", "setup", "message", "login", "password", "loading"} {
 			t, err := base.Clone()
 			if err == nil {
 				_, err = t.ParseFS(web.FS, "templates/"+p+".html")
@@ -345,6 +345,8 @@ type pageData struct {
 	Retry bool
 	// PollEvery describes the poll interval, e.g. "5 s".
 	PollEvery string
+	// Load is the address the placeholder page loads (see deferred).
+	Load string
 }
 
 // renderPage renders a page in the request's language. It fills in Lang,

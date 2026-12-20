@@ -150,6 +150,16 @@
     document.addEventListener('htmx:afterRequest', function () { setTimeout(syncConn, 0); });
   }
 
+  // The placeholder page (loading.html) could not load the page, e.g.
+  // because hsadmin itself is not reachable: load it as a whole instead of
+  // leaving the grey boxes.
+  var loadFailed = function (ev) {
+    var elt = ev.detail && ev.detail.elt;
+    if (elt && elt.id === 'page-load') window.location.reload();
+  };
+  document.addEventListener('htmx:sendError', loadFailed);
+  document.addEventListener('htmx:responseError', loadFailed);
+
   // Leaving the text editor with unsaved edits asks first: for links and
   // boosted navigation (htmx), and for closing or reloading the tab. Sending
   // the form itself is not leaving.

@@ -230,16 +230,10 @@ func (s *Server) setDraft(d *policyDraft) {
 	}
 }
 
-// loadPolicyState reads the policy from headscale when live (for changes),
-// else from the poller (see cachedPolicy).
-func (s *Server) loadPolicyState(r *http.Request, c *headscale.Client, live bool) (policyState, error) {
+func (s *Server) loadPolicyState(r *http.Request, c *headscale.Client) (policyState, error) {
 	var st policyState
 	var err error
-	if live {
-		st.cur, st.exists, err = s.serverPolicy(r, c)
-	} else {
-		st.cur, st.exists, err = s.cachedPolicy(r, c)
-	}
+	st.cur, st.exists, err = s.serverPolicy(r, c)
 	if err != nil {
 		return st, err
 	}
@@ -250,7 +244,7 @@ func (s *Server) loadPolicyState(r *http.Request, c *headscale.Client, live bool
 	}
 	ctx, cancel := actionCtx(r)
 	defer cancel()
-	if st.users, err = s.users(ctx, c); err != nil {
+	if st.users, err = c.Users(ctx); err != nil {
 		return st, err
 	}
 	st.snap = s.poller.Snapshot()
@@ -258,10 +252,9 @@ func (s *Server) loadPolicyState(r *http.Request, c *headscale.Client, live bool
 }
 
 // savedPolicy returns the server's saved policy, parsed; nil when there is
-// none or it cannot be read. Pages that only show policy facts use it, so
-// it comes from the poller (see cachedPolicy).
+// none or it cannot be read. Pages that only show policy facts use it.
 func (s *Server) savedPolicy(r *http.Request, c *headscale.Client) *policy.Doc {
-	p, exists, err := s.cachedPolicy(r, c)
+	p, exists, err := s.serverPolicy(r, c)
 	if err != nil || !exists {
 		return nil
 	}
@@ -620,7 +613,7 @@ func (s *Server) handlePolicyTab(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	st, err := s.loadPolicyState(r, c, false)
+	st, err := s.loadPolicyState(r, c)
 	if err != nil {
 		s.renderPolicyTab(w, r, policyTabView{Tab: tab, Title: tabTitles[tab], Intro: tabIntros[tab]}, "", explain(l, err))
 		return
@@ -989,7 +982,7 @@ func (s *Server) handlePolicyTabAction(w http.ResponseWriter, r *http.Request) {
 	// One change at a time, so two windows cannot lose each other's.
 	s.draftMu.Lock()
 	defer s.draftMu.Unlock()
-	st, err := s.loadPolicyState(r, c, true)
+	st, err := s.loadPolicyState(r, c)
 	if err != nil {
 		msg := explain(l, err)
 		if !s.keepPage(w, r, msg) {
@@ -1063,7 +1056,7 @@ func (s *Server) addToDraft(st policyState, next string, desc *i18n.Error) strin
 func (s *Server) renameUserInPolicy(r *http.Request, c *headscale.Client, old, name string) (bool, error) {
 	s.draftMu.Lock()
 	defer s.draftMu.Unlock()
-	st, err := s.loadPolicyState(r, c, true)
+	st, err := s.loadPolicyState(r, c)
 	if err != nil {
 		return false, err
 	}
