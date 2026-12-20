@@ -37,6 +37,7 @@
   <table class="table list rules mb-0">
     <thead><tr><th scope="col">#</th><th scope="col">{{t "From"}}</th><th scope="col">{{t "To"}}</th><th scope="col">{{t "Protocol"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
     <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 5}}{{else}}
     {{- range .Rules}}
     <tr id="rule-{{.Num}}">
       <td class="rule-num">{{.Num}}</td>
@@ -58,6 +59,7 @@
     </tr>
     {{- else}}
     <tr><td colspan="5" class="empty">{{if .Other}}{{t "No rules in \"acls\"."}}{{else}}{{t "No rules."}}{{end}}</td></tr>
+    {{- end}}
     {{- end}}
     </tbody>
   </table>

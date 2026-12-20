@@ -29,6 +29,7 @@
   <table class="table list mb-0">
     <thead><tr><th scope="col">{{t "Tag"}}</th><th scope="col">{{t "Owners"}}</th><th scope="col">{{t "Machines"}}</th><th scope="col">{{t "Used"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
     <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 5}}{{else}}
     {{- range .Named}}
     <tr>
       <td class="mono">{{.Name}}{{with .Comment}}<div class="sub">{{.}}</div>{{end}}</td>
@@ -44,6 +45,7 @@
     </tr>
     {{- else}}
     <tr><td colspan="5" class="empty">{{t "No tags yet. A machine can only be tagged once its tag has an owner here."}}</td></tr>
+    {{- end}}
     {{- end}}
     </tbody>
   </table>

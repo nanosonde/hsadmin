@@ -433,13 +433,29 @@ button.entry:hover { border-color: var(--bs-border-color); }
 [data-bs-theme="dark"] .editor-panel .CodeMirror-focused { border-color: #3d6fb6; box-shadow: 0 0 0 .2rem rgba(61, 111, 182, .35); }
 [data-bs-theme="dark"] .app-nav a.active { background: #3a4047; }
 
-/* Placeholder page while a page loads its data (loading.html). It shows only
+/* A page's skeleton (partials/loading.html): static text at once,
+   placeholders where headscale's data goes. The placeholders show only
    after a moment, so a fast answer does not flash grey boxes. */
-.page-loading { animation: page-loading-in .2s ease .15s both; }
-@keyframes page-loading-in { from { opacity: 0; } }
-.page-loading .panel .placeholder { display: block; margin-bottom: 10px; }
-.page-loading .panel .placeholder:last-child { margin-bottom: 0; }
-.loading-rows .placeholder { min-height: 1.5em; }
+.is-loading .placeholder {
+  background-color: var(--bs-secondary-color);
+  opacity: .22;
+  border-radius: .25rem;
+  animation: ph-wait 0s .15s backwards, ph-glow 2s ease-in-out .15s infinite;
+}
+@keyframes ph-wait { from { visibility: hidden; } }
+@keyframes ph-glow { 50% { opacity: .1; } }
+/* As tall as the editor it stands for (.editor-panel .CodeMirror), so nothing jumps. */
+.ph-editor { height: 62vh; padding: 12px; border: 1px solid var(--bs-border-color); border-radius: 6px; overflow: hidden; }
+.ph-s { width: 4em; }
+.ph-m { width: 9em; }
+.ph-l { width: 16em; max-width: 100%; }
+.ph-row .placeholder { width: 70%; }
+.ph-row:nth-child(2) .placeholder { width: 50%; }
+.ph-row:nth-child(3) .placeholder { width: 60%; }
+.ph-row td:first-child .placeholder { width: 85%; }
+.ph-lines .placeholder { display: block; width: 60%; margin-bottom: 8px; }
+.ph-lines .placeholder:nth-child(3n+2) { width: 40%; }
+.ph-lines .placeholder:nth-child(3n) { width: 75%; }
 @media (prefers-reduced-motion: reduce) {
-  .page-loading { animation: none; }
+  .is-loading .placeholder { animation: ph-wait 0s .15s backwards; }
 }

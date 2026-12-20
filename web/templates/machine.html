@@ -36,7 +36,8 @@
       <input class="form-control mono{{if eq .Section "tags"}} is-invalid{{end}}" id="tags" name="tags" value="{{.TagsInput}}" placeholder="tag:server" autocomplete="off" spellcheck="false">
       <button class="btn btn-primary" type="submit">{{t "Save tags"}}</button>
     </form>
-    {{- if .TagOptions}}{{template "suggest" .TagOptions}}
+    {{- if $.Loading}}<p class="panel-help mt-2 mb-0">{{template "ph" "l"}}</p>
+    {{- else if .TagOptions}}{{template "suggest" .TagOptions}}
     {{- else if .PolicyRead}}<p class="panel-help mt-2 mb-0">{{if .Tags}}{{t "The policy has no other tags."}}{{else}}{{t "The policy has no tags yet."}}{{end}} <a href="/policy/tags?edit=new">{{t "Add a tag owner"}}</a>.</p>{{end}}
     </div>
   </section>
@@ -103,6 +104,9 @@
   </form>
 </section>
 {{end}}
+{{- else if .Loading}}
+<div class="page-head"><div><h1>{{template "ph" "m"}}</h1><p class="page-sub">{{template "ph" "l"}}</p></div></div>
+<section class="panel">{{template "ph-lines"}}</section>
 {{- else}}
 <div class="narrow">
   <h1>{{t "Machine not found"}}</h1>

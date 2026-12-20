@@ -20,7 +20,7 @@
         <option value="{{.Name}}"{{if eq .Name $.Register.User}} selected{{end}}>{{.Name}}{{with .DisplayName}} ({{.}}){{end}}</option>
         {{- end}}
       </select>
-      {{- if not .Register.Users}}<div class="form-text">{{t "No users yet."}} <a href="/users">{{t "Create one first."}}</a></div>{{end}}
+      {{- if and (not .Register.Users) (not .Loading)}}<div class="form-text">{{t "No users yet."}} <a href="/users">{{t "Create one first."}}</a></div>{{end}}
     </div>
     <button class="btn btn-primary" type="submit">{{t "Register device"}}</button>
   </form>

@@ -3,7 +3,7 @@
 <div class="page-head">
   <div>
     <h1>{{t "Users"}}</h1>
-    <p class="page-sub">{{n (len .Users.Rows) "%d user." "%d users."}} {{t "Machines belong to a user unless they are tagged."}}</p>
+    <p class="page-sub">{{if .Loading}}{{template "ph" "s"}}{{else}}{{n (len .Users.Rows) "%d user." "%d users."}}{{end}} {{t "Machines belong to a user unless they are tagged."}}</p>
   </div>
 </div>
 
@@ -29,6 +29,7 @@
   <table class="table list mb-0">
     <thead><tr><th scope="col">{{t "Name"}}</th><th scope="col">{{t "Display name"}}</th><th scope="col">{{t "E-mail"}}</th><th scope="col">{{t "Machines"}}</th><th scope="col">{{t "Created"}}</th></tr></thead>
     <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 5}}{{else}}
     {{- range .Users.Rows}}
     <tr id="user-{{.ID}}">
       <td><a class="row-link" href="/users/{{.ID}}">{{.Name}}</a></td>
@@ -39,6 +40,7 @@
     </tr>
     {{- else}}
     <tr><td colspan="5" class="empty">{{t "No users yet."}}</td></tr>
+    {{- end}}
     {{- end}}
     </tbody>
   </table>

@@ -29,6 +29,7 @@
   <table class="table list mb-0">
     <thead><tr><th scope="col">{{t "Group"}}</th><th scope="col">{{t "Members"}}</th><th scope="col">{{t "Used"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
     <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 4}}{{else}}
     {{- range .Named}}
     <tr>
       <td class="mono">{{.Name}}{{with .Comment}}<div class="sub">{{.}}</div>{{end}}</td>
@@ -43,6 +44,7 @@
     </tr>
     {{- else}}
     <tr><td colspan="4" class="empty">{{t "No groups yet."}}</td></tr>
+    {{- end}}
     {{- end}}
     </tbody>
   </table>

@@ -20,27 +20,53 @@ func TestDeferredPages(t *testing.T) {
 	}
 
 	e.connect(c)
-	for _, p := range []string{"/users", "/users/1", "/keys?all=1", "/machines/1", "/machines/register", "/policy", "/policy/rules", "/policy/history"} {
-		w := e.do(http.MethodGet, p, nil, boosted...)
-		checkPage(t, "boosted "+p, w, http.StatusOK, `id="page-load"`, `hx-get="`+strings.ReplaceAll(p, "&", "&amp;")+`"`, `hx-select="main"`)
-		if b := w.Body.String(); strings.Contains(b, "anna") || strings.Contains(b, "bob@example.net") {
-			t.Errorf("boosted %s already holds data", p)
+	// A click gets the page's skeleton: its static text, placeholders for
+	// headscale's data, and the element that loads the page.
+	skeletons := []struct {
+		path  string
+		wants []string // static text, or what hsadmin knows without headscale
+		lacks []string // headscale's data
+	}{
+		{"/users", []string{"Create user", "Display name", `class="ph-row"`}, []string{"bob@example.net", "No users yet."}},
+		{"/users/1", []string{"<h1>anna</h1>", "Rename", "Delete user", `class="ph-row"`}, []string{"This user has no machines."}},
+		{"/users/2", []string{"Rename", `class="placeholder ph-m"`}, []string{"Bob B"}},
+		{"/keys?all=1", []string{"Create key", "Reusable", `class="ph-row"`}, []string{"bob", "No pre-auth keys."}},
+		{"/machines/1", []string{"<h1>anna-laptop</h1>", "Save tags", "Key expiry", `class="placeholder ph-l"`}, nil},
+		{"/machines/77", []string{`class="placeholder ph-m"`}, []string{"Machine not found"}},
+		{"/machines/register", []string{"Register device", "Link or registration ID"}, []string{"No users yet."}},
+		{"/policy", []string{"HuJSON", `class="ph-lines"`}, []string{"No policy set yet."}},
+		{"/policy/rules", []string{"Protocol", `class="ph-row"`, "New rule"}, []string{"No rules.", "policy.mode: file"}},
+		{"/policy/rules?edit=new", []string{"From (sources)", `id="f-src"`}, nil},
+		{"/policy/groups", []string{"Members", `class="ph-row"`}, []string{"No groups yet."}},
+		{"/policy/approvers", []string{"Exit nodes", `class="ph-row"`}, []string{"Nobody yet."}},
+		{"/policy/history", []string{"Recorded"}, nil},
+	}
+	for _, sk := range skeletons {
+		w := e.do(http.MethodGet, sk.path, nil, boosted...)
+		checkPage(t, "skeleton "+sk.path, w, http.StatusOK, append([]string{`id="page-load"`, `hx-get="` + strings.ReplaceAll(sk.path, "&", "&amp;") + `"`, "inert"}, sk.wants...)...)
+		for _, lack := range sk.lacks {
+			if strings.Contains(w.Body.String(), lack) {
+				t.Errorf("skeleton %s already holds %q", sk.path, lack)
+			}
 		}
 	}
-	checkPage(t, "boosted notice", e.do(http.MethodGet, "/users/3?done=user-created", nil, boosted...), http.StatusOK,
+	checkPage(t, "skeleton notice", e.do(http.MethodGet, "/users/3?done=user-created", nil, boosted...), http.StatusOK,
 		`hx-get="/users/3?done=user-created"`)
 
-	// The placeholders' request gets the page, errors as 200 so htmx swaps them.
-	checkPage(t, "load /users", e.do(http.MethodGet, "/users", nil, load...), http.StatusOK, "bob@example.net", "<main")
+	// The skeleton's request gets the page, errors as 200 so htmx swaps them.
+	w = e.do(http.MethodGet, "/users", nil, load...)
+	checkPage(t, "load /users", w, http.StatusOK, "bob@example.net", "<main")
+	if b := w.Body.String(); strings.Contains(b, "page-load") || strings.Contains(b, "inert") {
+		t.Error("the loaded page is still a skeleton")
+	}
 	checkPage(t, "load /users/77", e.do(http.MethodGet, "/users/77", nil, load...), http.StatusOK, "User not found")
 
 	// Without htmx (first load, reload) the page comes at once, as before.
-	checkPage(t, "plain /users", e.get(c, "/users"), http.StatusOK, "bob@example.net")
-	if b := e.get(c, "/users").Body.String(); strings.Contains(b, `id="page-load"`) {
-		t.Error("a plain request got the placeholder page")
+	if b := e.get(c, "/users").Body.String(); !strings.Contains(b, "bob@example.net") || strings.Contains(b, `id="page-load"`) {
+		t.Error("a plain request did not get the whole page")
 	}
-	// The machine list comes from the poller and needs no placeholders.
+	// The machine list comes from the poller and needs no skeleton.
 	if b := e.do(http.MethodGet, "/machines", nil, boosted...).Body.String(); strings.Contains(b, `id="page-load"`) {
-		t.Error("/machines got the placeholder page")
+		t.Error("/machines got a skeleton")
 	}
 }

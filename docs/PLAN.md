@@ -177,8 +177,11 @@ Decided with the user on 2026-12-07 (password, key from env, optional TLS):
 - **Every request with an API key costs about 44 ms** (i9-13900H, 2026-12-20;
   `/health` without a key: about 1 ms): headscale checks the key with a slow
   hash each time. Much more on a NAS or a Pi. So a click on a link
-  (htmx-boosted GET) to a page that asks headscale gets placeholders at once
-  (`internal/server/deferred.go`, `loading.html`), which then load the page.
+  (htmx-boosted GET) to a page that asks headscale gets the page's skeleton
+  at once (`internal/server/deferred.go`): its own template, rendered from
+  what hsadmin has (`pageData.Loading`), with placeholders
+  (`partials/loading.html`) where headscale's data goes. The skeleton is
+  inert and then loads the page and swaps in its `<main>`.
   Caching users, keys and the policy in the poller was tried and dropped:
   data up to 30 s old, and the extra requests after each change ran into
   headscale 0.30's rate limit.

@@ -18,10 +18,12 @@ When a version is cut, rename **Unreleased** to `## [<release tag>] - YYYY-MM-DD
 
 ### Changed
 
-- Clicking a tab or link opens the page at once: grey placeholders stand in
+- Clicking a tab or link opens the page at once: headings, labels, forms
+  and table headers are there right away, and grey placeholders stand in
   for what comes from headscale until it has arrived, instead of the old
   page standing still for up to a second (headscale checks the API key
-  with a slow hash on every request). The data is always current. The
+  with a slow hash on every request). A machine's page shows everything
+  but the tag suggestions at once. The data is always current. The
   Pre-auth keys page asks for keys and users at the same time.
 - hsadmin asks headscale for changes only while a page is open in a browser,
   and for the API key list once an hour instead of on every poll. An idle

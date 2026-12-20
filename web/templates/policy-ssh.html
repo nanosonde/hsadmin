@@ -52,6 +52,7 @@
   <table class="table list rules mb-0">
     <thead><tr><th scope="col">#</th><th scope="col">{{t "Login"}}</th><th scope="col">{{t "Who"}}</th><th scope="col">{{t "To"}}</th><th scope="col">{{t "As"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
     <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 6}}{{else}}
     {{- range .Rules}}
     <tr id="rule-{{.Num}}">
       <td class="rule-num">{{.Num}}</td>
@@ -74,6 +75,7 @@
     </tr>
     {{- else}}
     <tr><td colspan="6" class="empty">{{t "No SSH rules: Tailscale SSH logins are refused."}}</td></tr>
+    {{- end}}
     {{- end}}
     </tbody>
   </table>

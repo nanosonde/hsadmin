@@ -183,7 +183,7 @@ func (s *Server) loadUser(r *http.Request, c *headscale.Client, id string) (user
 
 func (s *Server) renderUser(w http.ResponseWriter, r *http.Request, v userView, notice, errMsg string) {
 	code, title := http.StatusOK, i18n.M("User")
-	if v.Found {
+	if v.Found && v.User.Name != "" {
 		title = v.User.Name
 	} else if errMsg == "" {
 		code = http.StatusNotFound

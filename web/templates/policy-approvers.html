@@ -30,6 +30,7 @@
   <table class="table list mb-0">
     <thead><tr><th scope="col">{{t "Network"}}</th><th scope="col">{{t "Approved for"}}</th>{{if .CanEdit}}<th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th>{{end}}</tr></thead>
     <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 3}}{{else}}
     {{- range .Named}}
     <tr>
       <td class="mono">{{.Name}}{{with .Comment}}<div class="sub">{{.}}</div>{{end}}</td>
@@ -44,13 +45,14 @@
     {{- else}}
     <tr><td colspan="3" class="empty">{{t "No routes are approved automatically: approve them on each machine's page."}}</td></tr>
     {{- end}}
+    {{- end}}
     </tbody>
   </table>
 </div>
 
 <section class="panel exit-panel" aria-labelledby="h-exit">
   <h2 id="h-exit">{{t "Exit nodes"}}</h2>
-  <p class="panel-help">{{t "Machines of these users, groups or tags become exit nodes without approval when they offer it."}}{{if not .ExitNode}} {{t "Nobody yet."}}{{end}}</p>
+  <p class="panel-help">{{t "Machines of these users, groups or tags become exit nodes without approval when they offer it."}}{{if and (not .ExitNode) (not $.Loading)}} {{t "Nobody yet."}}{{end}}</p>
   {{- if .CanEdit}}
   <form method="post" action="/policy/approvers" class="tab-form" hx-disabled-elt="find button">
     <input type="hidden" name="rev" value="{{.Rev}}">

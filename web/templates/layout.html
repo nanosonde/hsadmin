@@ -35,7 +35,10 @@
   {{- end}}
   {{- end}}
 </header>
-<main class="app-main"{{if .Live}} data-live{{end}}{{if .Retry}} data-retry{{end}}>
+<main class="app-main{{if .Loading}} is-loading{{end}}"{{if .Live}} data-live{{end}}{{if .Retry}} data-retry{{end}}{{if .Loading}} inert aria-busy="true"{{end}}>
+{{- if .Loading}}
+<div id="page-load" hidden hx-get="{{.Load}}" hx-trigger="load" hx-select="main" hx-target="closest main" hx-swap="outerHTML"></div>
+{{- end}}
 {{- if .Live}}
 <div id="conn-banner" class="alert alert-warning" role="alert"{{if ne .Status.Conn "down"}} hidden{{end}}>{{t "No connection to headscale. Changes are locked until it is back; what you typed stays here."}}</div>
 <div id="action-error"></div>

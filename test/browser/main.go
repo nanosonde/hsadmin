@@ -38,14 +38,15 @@ func must(err error, what string) {
 	}
 }
 
-// waitJS polls a JS boolean expression.
+// waitJS polls a JS boolean expression on a loaded page (not a skeleton,
+// see internal/server/deferred.go).
 func waitJS(ctx context.Context, expr string, d time.Duration) error {
 	deadline := time.Now().Add(d)
 	var last error
 	for time.Now().Before(deadline) {
 		var ok bool
 		c, cancel := context.WithTimeout(ctx, 2*time.Second)
-		last = chromedp.Run(c, chromedp.Evaluate("!!("+expr+")", &ok))
+		last = chromedp.Run(c, chromedp.Evaluate("!document.querySelector('main.is-loading') && !!("+expr+")", &ok))
 		cancel()
 		if last == nil && ok {
 			return nil
@@ -56,6 +57,17 @@ func waitJS(ctx context.Context, expr string, d time.Duration) error {
 		last = fmt.Errorf("timed out")
 	}
 	return last
+}
+
+// waitVisible is chromedp.WaitVisible on a loaded page: a click on a link
+// first shows the page's skeleton, whose fields the page then replaces.
+func waitVisible(sel string, opts ...chromedp.QueryOption) chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		if err := chromedp.WaitVisible(sel, opts...).Do(ctx); err != nil {
+			return err
+		}
+		return waitJS(ctx, "true", 10*time.Second)
+	})
 }
 
 func eval[T any](ctx context.Context, expr string) T {
@@ -98,7 +110,7 @@ func main() {
 	must(chromedp.Run(ctx, log.Enable(), runtime.Enable()), "enable domains")
 
 	// 1. One-time link → setup page.
-	must(chromedp.Run(ctx, chromedp.Navigate(strings.TrimSpace(string(launch))), chromedp.WaitVisible("#server", chromedp.ByID)), "open launch URL")
+	must(chromedp.Run(ctx, chromedp.Navigate(strings.TrimSpace(string(launch))), waitVisible("#server", chromedp.ByID)), "open launch URL")
 	check(eval[string](ctx, "location.pathname") == "/setup", "launch link lands on /setup")
 	check(eval[bool](ctx, "typeof htmx === 'object' && htmx.config.allowEval === false && htmx.config.includeIndicatorStyles === false"), "htmx loaded with allowEval=false, includeIndicatorStyles=false (meta config read)")
 
@@ -211,8 +223,8 @@ func main() {
 		time.Sleep(100 * time.Millisecond)
 	}
 	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/machines"]`, chromedp.ByQuery)), "nav Machines")
-	must(chromedp.Run(ctx, chromedp.WaitVisible(`a[href="/machines/register"]`, chromedp.ByQuery), chromedp.Click(`a[href="/machines/register"]`, chromedp.ByQuery)), "open Add device")
-	must(chromedp.Run(ctx, chromedp.WaitVisible("#link", chromedp.ByID),
+	must(chromedp.Run(ctx, waitVisible(`a[href="/machines/register"]`, chromedp.ByQuery), chromedp.Click(`a[href="/machines/register"]`, chromedp.ByQuery)), "open Add device")
+	must(chromedp.Run(ctx, waitVisible("#link", chromedp.ByID),
 		chromedp.SetValue("#link", "http://127.0.0.1:18080/register/hskey-authreq-browsertest0000000000003", chromedp.ByID),
 		chromedp.SetValue("#user", "anna", chromedp.ByID),
 		chromedp.Click("form button[type=submit]", chromedp.ByQuery)), "register device")
@@ -227,7 +239,7 @@ func main() {
 	check(err == nil, "delete returns to the list without the machine")
 
 	// Users: create one.
-	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/users"]`, chromedp.ByQuery), chromedp.WaitVisible("#new-name", chromedp.ByID),
+	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/users"]`, chromedp.ByQuery), waitVisible("#new-name", chromedp.ByID),
 		chromedp.SetValue("#new-name", "bob", chromedp.ByID),
 		chromedp.SetValue("#new-email", "bob@example.net", chromedp.ByID),
 		chromedp.Click("form.create-user button", chromedp.ByQuery)), "create user")
@@ -235,7 +247,7 @@ func main() {
 	check(err == nil, "new user page after create")
 
 	// Pre-auth key: create, then copy.
-	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/keys"]`, chromedp.ByQuery), chromedp.WaitVisible("#key-user", chromedp.ByID),
+	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/keys"]`, chromedp.ByQuery), waitVisible("#key-user", chromedp.ByID),
 		chromedp.SetValue("#key-user", "1", chromedp.ByID),
 		chromedp.Click("#key-reusable", chromedp.ByID),
 		chromedp.Click("form.create-key button", chromedp.ByQuery)), "create key")
@@ -254,6 +266,38 @@ func main() {
 	must(chromedp.Run(ctx, chromedp.Click(`tbody tr[id^=key-] button.btn-outline-secondary`, chromedp.ByQuery)), "expire key")
 	err = waitJS(ctx, "location.search === '?done=key-expired' && document.querySelectorAll('tbody tr[id^=key-]').length === 0", 10*time.Second)
 	check(err == nil, "expired key leaves the active list")
+
+	// Skeletons: a click shows the page's static text at once, with
+	// placeholders for headscale's data. Here headscale answers too fast to
+	// see one, so fetch it as a click would and show it without loading.
+	awaitPromise := func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
+	for _, sk := range []struct{ path, name, heading, static string }{
+		{"/users", "users", "Users", "Create user"},
+		{"/keys", "keys", "Pre-auth keys", "Create key"},
+		{"/users/1", "user", "anna", "Rename"},
+		{"/policy/rules", "rules", "Policy", "Protocol"},
+		{"/policy", "policy", "Policy", "HuJSON"},
+	} {
+		var shown bool
+		must(chromedp.Run(ctx, chromedp.Evaluate(fmt.Sprintf(`(async () => {
+			const r = await fetch(%q, {headers: {'HX-Request': 'true', 'HX-Boosted': 'true'}});
+			const main = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('main');
+			if (!main || !main.querySelector('#page-load')) return false;
+			main.querySelector('#page-load').remove();
+			document.querySelector('main').replaceWith(document.adoptNode(main));
+			return true; })()`, sk.path), &shown, awaitPromise)), "show skeleton "+sk.path)
+		time.Sleep(400 * time.Millisecond) // placeholders show after 150 ms
+		ok := shown && eval[bool](ctx, fmt.Sprintf(`(() => { const m = document.querySelector('main');
+			const ph = m.querySelector('.placeholder');
+			return m.inert && m.querySelector('h1').innerText.trim() === %q && m.textContent.includes(%q) &&
+				!!ph && getComputedStyle(ph).visibility === 'visible' && ph.getBoundingClientRect().width > 0; })()`, sk.heading, sk.static))
+		check(ok, "skeleton of %s: static text, visible placeholders, locked", sk.path)
+		must(chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90)), "screenshot")
+		_ = os.WriteFile("/out/skeleton-"+sk.name+".png", shot, 0o644)
+	}
+	must(chromedp.Run(ctx, chromedp.Click(`.app-nav a[href="/users"]`, chromedp.ByQuery)), "nav Users")
+	err = waitJS(ctx, "location.pathname === '/users' && !document.querySelector('main.is-loading, main [inert], .placeholder') && document.querySelectorAll('tbody tr[id^=user-]').length >= 2", 10*time.Second)
+	check(err == nil, "a click loads the page into its skeleton")
 
 	// 8. Phase 3a: raw policy editor (CodeMirror under the CSP), check,
 	// review with diff, save, history and restore.
@@ -492,7 +536,7 @@ func main() {
 	err = waitJS(ctx3, "location.pathname === '/login' && document.body.innerText.includes('No password is set yet') && !document.querySelector('.app-nav')", 10*time.Second)
 	check(err == nil, "server mode: signed out → login page without navigation, asks for the setup link")
 	check(eval[bool](ctx3, "document.body.innerText.includes('not encrypted')"), "server mode: plain-HTTP warning shown")
-	must(chromedp.Run(ctx3, chromedp.Navigate(strings.TrimSpace(string(setupURL))), chromedp.WaitVisible("#new", chromedp.ByID)), "server mode: setup link")
+	must(chromedp.Run(ctx3, chromedp.Navigate(strings.TrimSpace(string(setupURL))), waitVisible("#new", chromedp.ByID)), "server mode: setup link")
 	must(chromedp.Run(ctx3,
 		chromedp.SetValue("#new", "browser check password", chromedp.ByID),
 		chromedp.SetValue("#repeat", "browser check password", chromedp.ByID),

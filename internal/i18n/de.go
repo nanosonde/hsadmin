@@ -388,7 +388,6 @@ var de = map[string]string{
 	"on the server now":                     "jetzt auf dem Server",
 	"No versions yet. Every save adds one.": "Noch keine Versionen. Jedes Speichern fügt eine hinzu.",
 	"Version of %s":                         "Version vom %s",
-	"Loading…":                              "Wird geladen…",
 	"Load into editor":                      "In den Editor laden",
 	"This version is the server's current policy.": "Diese Version ist die aktuelle Richtlinie des Servers.",
 	"What restoring it would change":               "Was das Wiederherstellen ändern würde",

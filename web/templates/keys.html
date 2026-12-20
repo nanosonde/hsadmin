@@ -63,6 +63,7 @@
   <table class="table list mb-0">
     <thead><tr><th scope="col">{{t "Key"}}</th><th scope="col">{{t "For"}}</th><th scope="col">{{t "Type"}}</th><th scope="col">{{t "State"}}</th><th scope="col">{{t "Expires"}}</th><th scope="col">{{t "Created"}}</th><th scope="col"><span class="visually-hidden">{{t "Actions"}}</span></th></tr></thead>
     <tbody>
+    {{- if $.Loading}}{{template "ph-rows" 7}}{{else}}
     {{- range .Keys.Rows}}
     <tr id="key-{{.ID}}">
       <td class="mono">{{.Prefix}}</td>
@@ -80,6 +81,7 @@
     </tr>
     {{- else}}
     <tr><td colspan="7" class="empty">{{if .Keys.ShowAll}}{{t "No pre-auth keys."}}{{else}}{{t "No active pre-auth keys."}}{{end}}</td></tr>
+    {{- end}}
     {{- end}}
     </tbody>
   </table>

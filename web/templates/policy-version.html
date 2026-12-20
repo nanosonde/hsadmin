@@ -20,6 +20,8 @@
   <p class="panel-help">{{if eq .Diff.Removed 1}}{{th "Against the server's current version it adds <strong class=\"diff-count-add\">%s</strong> and removes <strong class=\"diff-count-del\">%s</strong> line." .Diff.Added .Diff.Removed}}{{else}}{{th "Against the server's current version it adds <strong class=\"diff-count-add\">%s</strong> and removes <strong class=\"diff-count-del\">%s</strong> lines." .Diff.Added .Diff.Removed}}{{end}} {{t "Loading it into the editor saves nothing yet."}}</p>
   {{template "diff" .Diff}}
 </section>
+{{- else if $.Loading}}
+<section class="panel">{{template "ph-lines"}}</section>
 {{- end}}
 
 <details class="panel">
@@ -27,6 +29,8 @@
   <pre class="policy-pre">{{.Text}}</pre>
 </details>
 {{end}}
+{{- else if .Loading}}
+<div class="page-head"><div><h1>{{template "ph" "l"}}</h1></div></div>
 {{- else}}
 <div class="narrow">
   <h1>{{t "Version not found"}}</h1>

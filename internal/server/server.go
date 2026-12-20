@@ -197,23 +197,23 @@ func New(o Options) (*Server, error) {
 	mux.HandleFunc("POST /settings", s.handleSettings)
 	mux.HandleFunc("GET /machines", s.handleMachines)
 	mux.HandleFunc("GET /machines/rows", s.handleMachineRows)
-	mux.HandleFunc("GET /machines/register", s.deferred("machines", i18n.M("Add a device"), s.handleRegisterForm))
+	mux.HandleFunc("GET /machines/register", s.deferred(s.handleRegisterForm, s.registerSkeleton))
 	mux.HandleFunc("POST /machines/register", s.handleRegister)
-	mux.HandleFunc("GET /machines/{id}", s.deferred("machines", i18n.M("Machine"), s.handleMachine))
+	mux.HandleFunc("GET /machines/{id}", s.deferred(s.handleMachine, s.machineSkeleton))
 	mux.HandleFunc("GET /machines/{id}/overview", s.handleMachineOverview)
 	mux.HandleFunc("POST /machines/{id}", s.handleMachineAction)
-	mux.HandleFunc("GET /users", s.deferred("users", i18n.M("Users"), s.handleUsers))
+	mux.HandleFunc("GET /users", s.deferred(s.handleUsers, s.usersSkeleton))
 	mux.HandleFunc("POST /users", s.handleUsersAction)
-	mux.HandleFunc("GET /users/{id}", s.deferred("users", i18n.M("User"), s.handleUser))
+	mux.HandleFunc("GET /users/{id}", s.deferred(s.handleUser, s.userSkeleton))
 	mux.HandleFunc("POST /users/{id}", s.handleUserAction)
-	mux.HandleFunc("GET /keys", s.deferred("keys", i18n.M("Pre-auth keys"), s.handleKeys))
+	mux.HandleFunc("GET /keys", s.deferred(s.handleKeys, s.keysSkeleton))
 	mux.HandleFunc("POST /keys", s.handleKeysAction)
-	mux.HandleFunc("GET /policy", s.deferred("policy", i18n.M("Policy"), s.handlePolicy))
+	mux.HandleFunc("GET /policy", s.deferred(s.handlePolicy, s.policySkeleton))
 	mux.HandleFunc("POST /policy", s.handlePolicyAction)
-	mux.HandleFunc("GET /policy/history", s.deferred("policy", i18n.M("Policy history"), s.handlePolicyHistory))
-	mux.HandleFunc("GET /policy/history/{id}", s.deferred("policy", i18n.M("Policy history"), s.handlePolicyVersion))
+	mux.HandleFunc("GET /policy/history", s.deferred(s.handlePolicyHistory, s.policyHistorySkeleton))
+	mux.HandleFunc("GET /policy/history/{id}", s.deferred(s.handlePolicyVersion, s.policyVersionSkeleton))
 	mux.HandleFunc("POST /policy/draft", s.handleDraft)
-	mux.HandleFunc("GET /policy/{tab}", s.deferred("policy", i18n.M("Policy"), s.handlePolicyTab))
+	mux.HandleFunc("GET /policy/{tab}", s.deferred(s.handlePolicyTab, s.policyTabSkeleton))
 	mux.HandleFunc("POST /policy/{tab}", s.handlePolicyTabAction)
 	mux.HandleFunc("GET /events", s.handleEvents)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -287,6 +287,8 @@ func (s *Server) parseTemplates() error {
 	for _, l := range i18n.Langs {
 		funcs := l.Funcs()
 		funcs["policyTabs"] = func() []tabLink { return policyTabs }
+		// seq n is 0 … n-1, for repeating placeholders.
+		funcs["seq"] = func(n int) []int { return make([]int, n) }
 		funcs["deleteArgs"] = func(action, rev, name string) deleteArgs { return deleteArgs{action, rev, name} }
 		base, err := template.New("").Funcs(funcs).ParseFS(web.FS, "templates/layout.html", "templates/partials/*.html")
 		if err != nil {
@@ -295,7 +297,7 @@ func (s *Server) parseTemplates() error {
 		s.partials[l] = base
 		s.pages[l] = map[string]*template.Template{}
 		for _, p := range []string{"machines", "machine", "register", "users", "user", "keys", "policy", "policy-history", "policy-version",
-			"policy-rules", "policy-groups", "policy-tags", "policy-hosts", "policy-ssh", "policy-approvers", "setup", "message", "login", "password", "loading"} {
+			"policy-rules", "policy-groups", "policy-tags", "policy-hosts", "policy-ssh", "policy-approvers", "setup", "message", "login", "password"} {
 			t, err := base.Clone()
 			if err == nil {
 				_, err = t.ParseFS(web.FS, "templates/"+p+".html")
@@ -345,8 +347,11 @@ type pageData struct {
 	Retry bool
 	// PollEvery describes the poll interval, e.g. "5 s".
 	PollEvery string
-	// Load is the address the placeholder page loads (see deferred).
-	Load string
+	// Loading marks a skeleton (see deferred): the templates show
+	// placeholders where headscale's data goes. Load is the address the
+	// skeleton then loads the page from.
+	Loading bool
+	Load    string
 }
 
 // renderPage renders a page in the request's language. It fills in Lang,
@@ -359,7 +364,11 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, code int, pa
 		d.SignedOut = true // e.g. an expired setup link: no navigation
 	}
 	d.Status = s.statusView(s.poller.Snapshot(), d.Lang)
-	if d.Live && r.Method == http.MethodGet {
+	if isSkeleton(r) {
+		d.Loading, d.Load = true, r.URL.RequestURI()
+		code = http.StatusOK // htmx swaps only successful answers
+	}
+	if d.Live && r.Method == http.MethodGet && !d.Loading {
 		// Never with the policy editor on the page: it may hold new text.
 		failed := d.Error != "" && !d.Policy.Loaded
 		if failed {

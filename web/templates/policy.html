@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>{{t "Policy"}}</h1>
-    <p class="page-sub">{{if .NoPolicy}}{{t "No policy set yet."}}{{else if .FileMode}}{{t "Read from a file on the server."}}{{else if .Loaded}}{{t "Last changed %s" .UpdatedAt}} · {{n .Lines "%d line." "%d lines."}}{{end}} {{t "The whole policy as text, in HuJSON (JSON with comments and trailing commas)."}}</p>
+    <p class="page-sub">{{if $.Loading}}{{template "ph" "l"}}{{else if .NoPolicy}}{{t "No policy set yet."}}{{else if .FileMode}}{{t "Read from a file on the server."}}{{else if .Loaded}}{{t "Last changed %s" .UpdatedAt}} · {{n .Lines "%d line." "%d lines."}}{{end}} {{t "The whole policy as text, in HuJSON (JSON with comments and trailing commas)."}}</p>
   </div>
 </div>
 {{template "policy-tabs" "text"}}
@@ -61,6 +61,14 @@
     </div>
   </section>
 </form>
+{{- else if $.Loading}}
+<section class="panel editor-panel">
+  <div class="ph-editor">{{template "ph-lines"}}</div>
+  <div class="editor-actions">
+    <button class="btn btn-outline-secondary" type="button">{{t "Check"}}</button>
+    <button class="btn btn-primary" type="button">{{t "Review changes"}}</button>
+  </div>
+</section>
 {{- end}}
 {{- end}}
 {{end}}
