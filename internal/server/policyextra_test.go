@@ -74,6 +74,9 @@ func TestPolicyExtraTabs(t *testing.T) {
 	if strings.Contains(w.Body.String(), `data-value="lan:443"`) {
 		t.Error("a network is offered as a test destination")
 	}
+	if strings.Contains(w.Body.String(), `data-value="autogroup:member"`) {
+		t.Error("an autogroup is offered as a test source")
+	}
 
 	add("grants", url.Values{"rule": {"1"}, "src": {"anna@"}, "dst": {"nas"}, "ip": {"*"}})
 	if d := e.draftText(); strings.Contains(d, "example.com") || !strings.Contains(d, `"ip": ["*"]`) {

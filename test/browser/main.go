@@ -540,7 +540,7 @@ func main() {
 	_ = chromedp.Run(ctx, chromedp.FullScreenshot(&shot, 90))
 	_ = os.WriteFile("/out/policy-test-form.png", shot, 0o644)
 	click(ctx, `.tab-form button[type="submit"]`, "add a failing test")
-	err = waitJS(ctx, "!!document.querySelector('.alert-danger') && document.querySelector('.alert-danger').textContent.includes('expected DENIED, got ALLOWED') && document.querySelector('#f-deny').value.trim() === '10.9.9.9:22'", 10*time.Second)
+	err = waitJS(ctx, "!!document.querySelector('.alert-danger') && document.querySelector('.alert-danger').textContent.includes('expects deny, the policy gives accept') && document.querySelector('#f-deny').value.trim() === '10.9.9.9:22'", 10*time.Second)
 	check(err == nil, "headscale refuses a test that fails; the form keeps it")
 	must(chromedp.Run(ctx,
 		chromedp.SetValue(`#f-deny`, "", chromedp.ByQuery),

@@ -725,13 +725,16 @@ func TestPolicyTabsAgainstHeadscale(t *testing.T) {
 	// Addresses need no machine in a test.
 	change("tests", url.Values{"op": {"save"}, "rule": {"new"}, "src": {"100.64.0.9"}, "proto": {"tcp"}, "deny": {"nas:22"}})
 
+	// headscale answers about 100 requests per 10 s; this test sends more.
+	time.Sleep(11 * time.Second)
+
 	// headscale's refusals and the local ones leave the draft alone.
 	before := u.s.DraftText()
 	refusedTab("ssh", url.Values{"op": {"save"}, "rule": {"new"}, "action": {"accept"}, "src": {"anna@"}, "dst": {"nas"}, "users": {"root"}}, `invalid dst`)
 	refusedTab("rules", url.Values{"op": {"save"}, "rule": {"new"}, "src": {"autogroup:shared"}, "dst": {"*:*"}}, "autogroup not supported for ACL sources")
 	refusedTab("grants", url.Values{"op": {"save"}, "rule": {"new"}, "src": {"*"}, "dst": {"autogroup:self"}, "ip": {"*"}}, "autogroup:self can only be used with")
 	refusedTab("nodeattrs", url.Values{"op": {"save"}, "rule": {"new"}, "src": {"*"}, "attrs": {"funnel"}}, "does not yet support")
-	refusedTab("tests", url.Values{"op": {"save"}, "rule": {"new"}, "src": {"100.64.0.9"}, "accept": {"nas:22"}}, "expected ALLOWED, got DENIED")
+	refusedTab("tests", url.Values{"op": {"save"}, "rule": {"new"}, "src": {"100.64.0.9"}, "accept": {"nas:22"}}, "expects accept, the policy gives deny")
 	refusedTab("tags", url.Values{"op": {"delete"}, "name": {"tag:server"}}, "tag:server is still used in")
 	refusedTab("approvers", url.Values{"op": {"save"}, "name": {"192.168.1.1/24"}, "list": {"tag:router"}}, "use 192.168.1.0/24")
 	if u.s.DraftText() != before {

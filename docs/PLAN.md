@@ -725,6 +725,11 @@ offline; OpenAPI 3.1 at `/api/headscale/v0/openapi.json`, Tailscale-style
   `nextPageToken` → `pageToken`). The rows are under `nodes`, `users`,
   `authKeys`, `apiKeys`. A rate limit of about 100 requests per 10 s per
   client answers 429 `rate_limited`.
+- Policy rules that differ from 0.29.8 (234 variants, `policy set
+  --dry-run`, 2026-12-21): a grant's `ip` entry takes one port or range, no
+  list (`tcp:80,443`); `via` is refused with a tag as destination ("cannot
+  use via with non-IP dsts"); the `src` of a test must be a user, group,
+  tag, host or single address, not `*`, a network or an autogroup.
 - Errors are `application/problem+json`: `code` (stable, e.g.
   `name_taken`, `user_has_nodes`, `tags_required`, `tags_not_permitted`,
   `expiry_required`, `not_found` with `object.kind`, `invalid_field` with

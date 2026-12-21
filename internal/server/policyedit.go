@@ -591,14 +591,15 @@ func (v *policyTabView) suggest(tab string, p policy.Policy, st policyState) {
 		v.SuggestSrc = join([]suggestion{{"*", "any"}}, users, groups, tags, hosts, autos(autogroupsSrc))
 		v.SuggestAttrs = []suggestion{{"randomize-client-port", "host"}, {"magicdns-aaaa", "host"}, {"drive:share", "host"}, {"drive:access", "host"}}
 	case "tests":
-		// Named targets need a machine; networks cannot be tested.
+		// Named targets need a machine; networks cannot be tested, and
+		// headscale 0.30 takes no autogroup as the source.
 		var single []suggestion
 		for _, h := range p.Hosts {
 			if singleHost(h.Addr) {
 				single = append(single, suggestion{h.Name, "host"})
 			}
 		}
-		v.SuggestSrc = join(users, groups, tags, hosts, autos(autogroupsSrc))
+		v.SuggestSrc = join(users, groups, tags, single)
 		v.SuggestDst = withPorts(join(users, groups, tags, single, autos(autogroupsSrc)), "443")
 	}
 }
