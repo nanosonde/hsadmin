@@ -551,6 +551,10 @@ func main() {
 	click(ctx, `.draft-bar form button`, "discard")
 	must(waitJS(ctx, "!document.querySelector('.draft-bar') && !!document.querySelector('.policy-tabs')", 10*time.Second), "draft discarded")
 
+	// headscale 0.30 answers about 100 requests per 10 s and client, and the
+	// checks since the diagram have used up most of them: start a new window.
+	time.Sleep(10 * time.Second)
+
 	// A new tag from a machine's page leads back there after saving.
 	click(ctx, `.app-nav a[href="/machines"]`, "nav machines for a new tag")
 	must(waitJS(ctx, "location.pathname === '/machines' && !!document.querySelector('#node-1 a.row-link')", 10*time.Second), "machine list for a new tag")
